@@ -3,20 +3,22 @@
 //! column spreads, 5 eye-care themes, typography controls, inline illustration lightbox,
 //! Traditional-to-Simplified conversion, and scoped keyboard shortcuts.
 
+use std::cell::Cell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use bento::shell::{is_window_fullscreen, set_window_fullscreen, toggle_window_fullscreen};
 use bento::ui::{color, icons, radius, MOTION_BASE_MS};
 use nsh_base::{button, theme, PopoverEvent};
-use nsh_core::element::desktop::WindowRef;
+use nsh_core::element::desktop::{title_bar, WindowRef};
 use nsh_core::element::ImageSrc;
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 
 use crate::hud::{
-    reader_color, reader_dark, reader_focus_ring, reader_hint_tooltip, reader_icon_button,
-    reader_icon_button_reactive_icon, reader_segmented_group, reader_segmented_item,
-    reader_styled_popover, reader_toggle_switch, reader_window_controls,
+    reader_chapter_picker, reader_color, reader_dark, reader_focus_ring, reader_hint_tooltip,
+    reader_icon_button, reader_icon_button_reactive_icon, reader_segmented_group,
+    reader_segmented_item, reader_styled_popover, reader_toggle_switch, reader_window_controls,
 };
 use crate::i18n::tr;
 use crate::models::{NovelReaderSettings, ReaderChapterInfo};
@@ -324,7 +326,7 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
                 if (h_esc.close_popovers)() {
                     return;
                 }
-                if is_window_fullscreen(&win_esc) {
+                if untracked(|| is_window_fullscreen(&win_esc)) {
                     set_window_fullscreen(&win_esc, false);
                     return;
                 }
@@ -389,9 +391,12 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
 
     let flip_prev_btn = trigger_flip.clone();
     let flip_next_btn = trigger_flip.clone();
+    let flip_wheel = trigger_flip.clone();
+    let last_wheel_turn: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
     let h_scroll_mode = host.clone();
     let is_scroll_mode = move || (h_scroll_mode.settings)().page_mode == NovelPageMode::Scroll;
 
+    let h_wheel = host.clone();
     let h_bg = host.clone();
     let h_fg = host.clone();
     let h_loading = host.clone();
@@ -415,6 +420,42 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
                 let (ow, oh) = viewport_size.get_untracked();
                 if (w - ow).abs() > 4.0 || (h - oh).abs() > 4.0 {
                     viewport_size.set((w, h));
+                }
+            }
+        })
+        .on_wheel(move |e: &WheelEvent| {
+            let (dx, dy) = e.delta.xy();
+            if e.modifiers.ctrl {
+                if dy.abs() <= 0.001 {
+                    return;
+                }
+                let cur = untracked(|| (h_wheel.settings)().font_size);
+                let next = if dy < 0.0 {
+                    cur.saturating_add(1).min(32)
+                } else {
+                    cur.saturating_sub(1).max(14)
+                };
+                if next != cur {
+                    (h_wheel.set_font_size)(next);
+                }
+                return;
+            }
+            if untracked(|| (h_wheel.settings)().page_mode) != NovelPageMode::Scroll {
+                let delta = if dx.abs() > dy.abs() { dx } else { dy };
+                if delta.abs() <= 0.001 {
+                    return;
+                }
+                let now = Instant::now();
+                let allow = last_wheel_turn
+                    .get()
+                    .is_none_or(|prev| now.duration_since(prev) >= Duration::from_millis(250));
+                if allow {
+                    last_wheel_turn.set(Some(now));
+                    if delta > 0.0 {
+                        flip_wheel(1);
+                    } else {
+                        flip_wheel(-1);
+                    }
                 }
             }
         })
@@ -583,6 +624,31 @@ fn novel_paginated_surface(
     flip_prev: impl Fn(i32) + Clone + 'static,
     flip_next: impl Fn(i32) + Clone + 'static,
 ) -> impl IntoElement {
+    let swipe_start: Rc<Cell<Option<(f32, f32)>>> = Rc::new(Cell::new(None));
+    let swipe_last: Rc<Cell<Option<(f32, f32)>>> = Rc::new(Cell::new(None));
+    let drag_moved: Rc<Cell<bool>> = Rc::new(Cell::new(false));
+
+    let ss_down = Rc::clone(&swipe_start);
+    let sl_down = Rc::clone(&swipe_last);
+    let dm_down = Rc::clone(&drag_moved);
+    let ss_move = Rc::clone(&swipe_start);
+    let sl_move = Rc::clone(&swipe_last);
+    let dm_move = Rc::clone(&drag_moved);
+    let ss_up = Rc::clone(&swipe_start);
+    let sl_up = Rc::clone(&swipe_last);
+    let dm_up = Rc::clone(&drag_moved);
+    let ss_press_up = Rc::clone(&swipe_start);
+    let sl_press_up = Rc::clone(&swipe_last);
+    let dm_press_up = Rc::clone(&drag_moved);
+
+    let dm_left = Rc::clone(&drag_moved);
+    let dm_center = Rc::clone(&drag_moved);
+    let dm_right = Rc::clone(&drag_moved);
+
+    let fp_swipe_up = flip_prev.clone();
+    let fn_swipe_up = flip_next.clone();
+    let fp_swipe_press_up = flip_prev.clone();
+    let fn_swipe_press_up = flip_next.clone();
     let fp_left = flip_prev;
     let fn_right = flip_next;
     let h_bg1 = host.clone();
@@ -598,6 +664,52 @@ fn novel_paginated_surface(
         .h_full()
         .relative()
         .overflow_hidden()
+        .on_press_down(move |e: &PressEvent| {
+            let pos = (e.page_position.x.0, e.page_position.y.0);
+            dm_down.set(false);
+            ss_down.set(Some(pos));
+            sl_down.set(Some(pos));
+        })
+        .on_mouse_move(move |e: &MouseEvent| {
+            if e.pressed_button == Some(MouseButton::Left) {
+                if let Some((sx, sy)) = ss_move.get() {
+                    let x = e.page_position.x.0;
+                    let y = e.page_position.y.0;
+                    sl_move.set(Some((x, y)));
+                    if (x - sx).abs() > 8.0 || (y - sy).abs() > 8.0 {
+                        dm_move.set(true);
+                    }
+                }
+            }
+        })
+        .on_mouse_up(move |_: &MouseEvent| {
+            if let (Some((sx, sy)), Some((ex, ey))) = (ss_up.take(), sl_up.take()) {
+                let dx = ex - sx;
+                let dy = ey - sy;
+                if dx.abs() >= 48.0 && dx.abs() > dy.abs() * 1.2 {
+                    dm_up.set(true);
+                    if dx < 0.0 {
+                        fn_swipe_up(1);
+                    } else {
+                        fp_swipe_up(-1);
+                    }
+                }
+            }
+        })
+        .on_press_up(move || {
+            if let (Some((sx, sy)), Some((ex, ey))) = (ss_press_up.take(), sl_press_up.take()) {
+                let dx = ex - sx;
+                let dy = ey - sy;
+                if dx.abs() >= 48.0 && dx.abs() > dy.abs() * 1.2 {
+                    dm_press_up.set(true);
+                    if dx < 0.0 {
+                        fn_swipe_press_up(1);
+                    } else {
+                        fp_swipe_press_up(-1);
+                    }
+                }
+            }
+        })
         .child(
             view()
                 .absolute()
@@ -683,19 +795,31 @@ fn novel_paginated_surface(
                     view()
                         .w(relative(0.22))
                         .h_full()
-                        .on_press(move || fp_left(-1)),
+                        .on_press(move || {
+                            if !dm_left.replace(false) {
+                                fp_left(-1);
+                            }
+                        }),
                 )
                 .child(
                     view()
                         .flex_1()
                         .h_full()
-                        .on_press(move || (h_hud.toggle_hud)()),
+                        .on_press(move || {
+                            if !dm_center.replace(false) {
+                                (h_hud.toggle_hud)();
+                            }
+                        }),
                 )
                 .child(
                     view()
                         .w(relative(0.22))
                         .h_full()
-                        .on_press(move || fn_right(1)),
+                        .on_press(move || {
+                            if !dm_right.replace(false) {
+                                fn_right(1);
+                            }
+                        }),
                 ),
         )
 }
@@ -878,6 +1002,7 @@ fn render_novel_block(
 
 fn novel_top_hud(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
     let h_vis = host.clone();
+    let win_back = win.clone();
     let win_fs = win.clone();
     let win_fs_icon = win.clone();
     let win_fs_label = win.clone();
@@ -889,6 +1014,8 @@ fn novel_top_hud(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
         move || (h_vis.hud_visible)(),
         move || {
             let h_back = host.clone();
+            let h_chs_len = host.clone();
+            let h_cur_name = host.clone();
             let h_picker = host.clone();
             let h_prev_dis = host.clone();
             let h_prev = host.clone();
@@ -896,6 +1023,7 @@ fn novel_top_hud(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
             let h_next = host.clone();
             let h_settings = host.clone();
 
+            let win_back = win_back.clone();
             let win_fs = win_fs.clone();
             let win_fs_icon = win_fs_icon.clone();
             let win_fs_label = win_fs_label.clone();
@@ -903,42 +1031,44 @@ fn novel_top_hud(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
             let win_not_fs = win_not_fs.clone();
             let win_ctrl = win_ctrl.clone();
 
-            view()
-                .window_drag(true)
+            let bar = view()
+                .test_id("reader-hud-top")
                 .absolute()
                 .top_0()
                 .left_0()
                 .right_0()
-                .h(px(48.0))
-                .px_3()
+                .z_index(20)
+                .h(move || px(title_bar().top.0.max(48.0)))
+                .pl(move || px(title_bar().left.0 + 12.0))
+                .pr(move || px(title_bar().right.0 + 12.0))
                 .flex_row()
                 .items_center()
-                .justify_between()
                 .gap_2()
                 .bg(move || reader_color("reader-overlay"))
                 .border_b_1()
                 .border_color(move || reader_color("reader-overlay-border"))
+                .child(reader_icon_button(
+                    icons::ARROW_LEFT,
+                    move || Some(tr("ReaderBack")),
+                    move || tr("ReaderBackToolTip"),
+                    || false,
+                    move || {
+                        if untracked(|| is_window_fullscreen(&win_back)) {
+                            set_window_fullscreen(&win_back, false);
+                        }
+                        (h_back.go_back)();
+                    },
+                ))
                 .child(
                     view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .min_w(px(0.0))
+                        .window_drag(true)
                         .flex_1()
-                        .child(reader_icon_button(
-                            icons::ARROW_LEFT,
-                            move || Some(tr("ReaderBack")),
-                            move || tr("ReaderBackToolTip"),
-                            || false,
-                            move || (h_back.go_back)(),
-                        ))
-                        .child(novel_chapter_picker(h_picker)),
-                )
-                .child(
-                    view()
+                        .min_w(px(0.0))
+                        .h_full()
                         .flex_row()
                         .items_center()
-                        .gap_1()
+                        .justify_center()
+                        .gap_1p5()
                         .child(reader_icon_button(
                             icons::CHEVRONS_LEFT,
                             move || Some(tr("ReaderPrevChapter")),
@@ -946,6 +1076,26 @@ fn novel_top_hud(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
                             move || (h_prev_dis.chapter_index)() == 0,
                             move || (h_prev.prev_chapter)(),
                         ))
+                        .child(
+                            when(
+                                move || (h_chs_len.chapters)().len() > 1,
+                                move || novel_chapter_picker(h_picker.clone()),
+                            )
+                            .otherwise(move || {
+                                let hn = h_cur_name.clone();
+                                view().px_2().child(
+                                    text(move || {
+                                        let chs = (hn.chapters)();
+                                        let idx = (hn.chapter_index)();
+                                        chs.get(idx).map(|c| c.name.clone()).unwrap_or_default()
+                                    })
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .number_of_lines(1)
+                                    .text_color(move || reader_color("reader-overlay-foreground")),
+                                )
+                            }),
+                        )
                         .child(reader_icon_button(
                             icons::CHEVRONS_RIGHT,
                             move || Some(tr("ReaderNextChapter")),
@@ -955,7 +1105,15 @@ fn novel_top_hud(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
                                 total == 0 || (h_next_dis.chapter_index)() + 1 >= total
                             },
                             move || (h_next.next_chapter)(),
-                        ))
+                        )),
+                )
+                .child(
+                    view()
+                        .window_drag(false)
+                        .flex_shrink_0()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
                         .child(novel_settings_popover(h_settings))
                         .child(reader_icon_button_reactive_icon(
                             move || {
@@ -985,105 +1143,33 @@ fn novel_top_hud(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
                             move || !is_window_fullscreen(&win_not_fs),
                             move || reader_window_controls(win_ctrl.clone()),
                         )),
-                )
+                );
+
+            if reduce_motion() {
+                bar
+            } else {
+                let enter = motion().entering(MotionPreset::FadeInDown);
+                bar.bind_motion(&enter)
+            }
         },
     )
 }
 
 fn novel_chapter_picker(host: NovelReaderHost) -> impl IntoElement {
-    let h_toggle = host.clone();
-    let h_title = host.clone();
-    let h_open = host.clone();
-    let h_open_change = host.clone();
-    let h_list = host;
-
-    let trigger = button()
-        .on_press(move || (h_toggle.set_chapter_picker_open)(!(h_toggle.chapter_picker_open)()))
-        .h(px(30.0))
-        .px_2p5()
-        .rounded(radius)
-        .flex_row()
-        .items_center()
-        .gap_1p5()
-        .hover(|s| s.bg(move || reader_dark(theme().secondary)))
-        .focus_visible(reader_focus_ring)
-        .child(
-            svg(ImageSrc::svg_markup(icons::LIST))
-                .size(px(14.0))
-                .text_color(move || reader_color("reader-overlay-foreground")),
-        )
-        .child(
-            text(move || {
-                let chs = (h_title.chapters)();
-                let idx = (h_title.chapter_index)();
-                chs.get(idx)
-                    .map(|c| c.name.clone())
-                    .unwrap_or_else(|| tr("ReaderChapters").to_string())
-            })
-            .number_of_lines(1)
-            .max_w(px(340.0))
-            .text_xs()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(move || reader_color("reader-overlay-foreground")),
-        );
-
-    view().window_drag(false).child(
-        reader_styled_popover()
-            .open(move || Some((h_open.chapter_picker_open)()))
-            .on_open_change(move |ev: &PopoverEvent| {
-                if let PopoverEvent::OpenChange(open, _) = ev {
-                    (h_open_change.set_chapter_picker_open)(*open);
-                }
-            })
-            .placement(Placement::Bottom)
-            .align(Align::Start)
-            .popup_style(|s| {
-                s.w(px(280.0))
-                    .max_h(px(380.0))
-                    .p_2()
-                    .bg(move || reader_dark(theme().popover))
-                    .border_1()
-                    .border_color(move || reader_color("reader-overlay-border"))
-                    .rounded(radius)
-            })
-            .trigger(trigger)
-            .child(scroll().max_h(px(360.0)).child(dynamic(move || {
-                let chs = (h_list.chapters)();
-                let cur_idx = (h_list.chapter_index)();
-                let mut col = view().gap_0p5();
-                for (i, ch) in chs.into_iter().enumerate() {
-                    let active = i == cur_idx;
-                    let id = ch.id.clone();
-                    let h_sel = h_list.clone();
-                    col = col.child(
-                        button()
-                            .on_press(move || (h_sel.select_chapter)(i, id.clone()))
-                            .w_full()
-                            .px_2p5()
-                            .py_1p5()
-                            .rounded(px(6.0))
-                            .items_start()
-                            .style_when(move || active, |s| {
-                                s.bg(move || reader_dark(theme().accent))
-                            })
-                            .hover(|s| s.bg(move || reader_dark(theme().secondary)))
-                            .focus_visible(reader_focus_ring)
-                            .child(
-                                text(ch.name)
-                                    .number_of_lines(1)
-                                    .text_xs()
-                                    .text_color(move || {
-                                        if active {
-                                            reader_dark(theme().accent_foreground)
-                                        } else {
-                                            reader_color("reader-overlay-foreground")
-                                        }
-                                    }),
-                            ),
-                    );
-                }
-                col
-            }))),
+    let h_chs = Rc::clone(&host.chapters);
+    let h_idx = Rc::clone(&host.chapter_index);
+    let cur_name: Rc<dyn Fn() -> String> = Rc::new(move || {
+        let chs = (h_chs)();
+        let idx = (h_idx)();
+        chs.get(idx).map(|c| c.name.clone()).unwrap_or_default()
+    });
+    reader_chapter_picker(
+        host.chapters,
+        host.chapter_index,
+        cur_name,
+        host.chapter_picker_open,
+        host.set_chapter_picker_open,
+        host.select_chapter,
     )
 }
 

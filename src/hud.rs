@@ -1,23 +1,27 @@
 //! Shared dark-overlay HUD primitives for immersive manga and novel readers.
 
+use std::rc::Rc;
+
+use bento::bento_locale;
 use bento::ui::{color, icons, radius, styled_popover, MOTION_FAST_MS, MOTION_INSTANT_MS};
-use nsh_base::{button, switch, theme, tooltip};
+use nsh_base::{button, switch, theme, tooltip, PopoverEvent};
 use nsh_core::desktop::{WindowControl, WindowMode};
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::element::{ImageSrc, IntoTooltip, StyleRefinement};
 use nsh_core::prelude::*;
 
-use crate::i18n::tr;
+use crate::i18n::{pages_count, tr};
+use crate::models::ReaderChapterInfo;
 
-/// Locks any adaptive theme color to its dark-mode value so immersive reader
-/// chrome always preserves its dark palette regardless of the outer app theme.
+/// Returns the active adaptive theme color so reader HUD chrome follows both
+/// the host app's Light/Dark mode and its brand accent palette.
 pub fn reader_dark(c: AdaptiveColor) -> AdaptiveColor {
-    AdaptiveColor::from(c.dark)
+    c
 }
 
-/// Reads a named semantic token from `theme.json` locked to its dark variant.
+/// Reads a named semantic token from `theme.json`, adapting to the active Light/Dark theme.
 pub fn reader_color(name: &'static str) -> AdaptiveColor {
-    reader_dark(color(name))
+    color(name)
 }
 
 /// Outward focus ring styled for dark reader overlays.
@@ -290,7 +294,7 @@ where
         .focus_visible(reader_focus_ring)
         .hover(move |s| {
             if destructive_hover {
-                s.bg(move || AdaptiveColor::from(theme().destructive.light))
+                s.bg(move || theme().destructive)
             } else {
                 s.bg(move || reader_color("reader-overlay-border"))
             }
@@ -433,4 +437,174 @@ pub fn reader_window_controls(win: WindowRef) -> impl IntoElement {
             win_close,
             close_glyph,
         ))
+}
+
+/// Unified chapter / volume selector popover shared by both manga and novel readers.
+pub fn reader_chapter_picker(
+    chapters: Rc<dyn Fn() -> Vec<ReaderChapterInfo>>,
+    chapter_index: Rc<dyn Fn() -> usize>,
+    current_chapter_name: Rc<dyn Fn() -> String>,
+    open: Rc<dyn Fn() -> bool>,
+    set_open: Rc<dyn Fn(bool)>,
+    on_select: Rc<dyn Fn(usize, String)>,
+) -> impl IntoElement {
+    let trigger = button()
+        .accessibility_label(move || Some(tr("ReaderChapters")))
+        .h(px(30.0))
+        .max_w(px(320.0))
+        .px_3()
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .rounded(radius)
+        .border_1()
+        .border_color(move || reader_color("reader-overlay-border"))
+        .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
+        .transition_transform()
+        .duration(move || if reduce_motion() { 0.0 } else { MOTION_FAST_MS })
+        .active(|s| s.scale(move || if reduce_motion() { 1.0_f32 } else { 0.97_f32 }))
+        .focus_visible(reader_focus_ring)
+        .child(
+            text(move || {
+                let name = current_chapter_name();
+                if name.is_empty() {
+                    tr("ReaderChapters").to_string()
+                } else {
+                    name
+                }
+            })
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .number_of_lines(1)
+            .text_color(move || reader_color("reader-overlay-foreground")),
+        )
+        .child(reader_svg_icon(icons::CHEVRON_DOWN, 13.0, move || {
+            reader_color("reader-overlay-muted")
+        }));
+
+    let idx_item = Rc::clone(&chapter_index);
+    let sel_item = Rc::clone(&on_select);
+    let set_open_item = Rc::clone(&set_open);
+
+    view().window_drag(false).child(
+        reader_styled_popover()
+            .open(move || Some(open()))
+            .on_open_change(move |e: &PopoverEvent| {
+                if let PopoverEvent::OpenChange(is_open, _) = e {
+                    set_open(*is_open);
+                }
+            })
+            .placement(Placement::Bottom)
+            .align(Align::Center)
+            .popup_style(|s| {
+                s.w(px(280.0))
+                    .p_2()
+                    .rounded(radius)
+                    .border_1()
+                    .border_color(move || reader_color("reader-overlay-border"))
+                    .bg(move || reader_color("reader-overlay"))
+                    .text_color(move || reader_color("reader-overlay-foreground"))
+                    .shadow_lg()
+                    .transition_all()
+                    .duration(move || if reduce_motion() { 0.0 } else { MOTION_INSTANT_MS })
+            })
+            .trigger(trigger)
+            .child(
+                view()
+                    .test_id("reader-chapter-picker-popup")
+                    .gap_2()
+                    .child(
+                        text(move || tr("ReaderChapters"))
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .px_1()
+                            .text_color(move || reader_color("reader-overlay-muted")),
+                    )
+                    .child(
+                        scroll().max_h(px(320.0)).child(view().gap_1().child(each(
+                            move || chapters(),
+                            |c| c.id.clone(),
+                            move |ch, idx| {
+                                let idx_fn = Rc::clone(&idx_item);
+                                let sel_fn = Rc::clone(&sel_item);
+                                let close_fn = Rc::clone(&set_open_item);
+                                let is_active = move || idx.get() == idx_fn();
+                                let is_active2 = is_active.clone();
+                                let is_active3 = is_active.clone();
+                                let is_active4 = is_active.clone();
+                                let is_active5 = is_active.clone();
+                                button()
+                                    .on_press(move || {
+                                        let i = idx.get_untracked();
+                                        let id = ch.get_untracked().id;
+                                        close_fn(false);
+                                        sel_fn(i, id);
+                                    })
+                                    .selected(is_active)
+                                    .accessibility_label(move || {
+                                        Some(SharedString::from(ch.get().name))
+                                    })
+                                    .w_full()
+                                    .min_h(px(32.0))
+                                    .px_2p5()
+                                    .py_1p5()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .rounded(px(6.0))
+                                    .style_when(is_active2, |s| {
+                                        s.bg(move || reader_dark(theme().primary))
+                                    })
+                                    .hover(move |s| {
+                                        let is_active3 = is_active3.clone();
+                                        s.bg(move || {
+                                            if is_active3() {
+                                                reader_dark(theme().primary)
+                                            } else {
+                                                reader_color("reader-overlay-border")
+                                            }
+                                        })
+                                    })
+                                    .focus_visible(reader_focus_ring)
+                                    .child(
+                                        text(move || ch.get().name)
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .number_of_lines(1)
+                                            .text_xs()
+                                            .text_color(move || {
+                                                if is_active4() {
+                                                    reader_dark(theme().primary_foreground)
+                                                } else {
+                                                    reader_color("reader-overlay-foreground")
+                                                }
+                                            }),
+                                    )
+                                    .child(when(
+                                        move || ch.get().page_count.is_some(),
+                                        move || {
+                                            let is_active5 = is_active5.clone();
+                                            text(move || {
+                                                pages_count(
+                                                    bento_locale(),
+                                                    ch.get().page_count.unwrap_or(0),
+                                                )
+                                            })
+                                            .text_xs()
+                                            .tabular_nums()
+                                            .text_color(move || {
+                                                if is_active5() {
+                                                    reader_dark(theme().primary_foreground)
+                                                } else {
+                                                    reader_color("reader-overlay-muted")
+                                                }
+                                            })
+                                        },
+                                    ))
+                            },
+                        ))),
+                    ),
+            ),
+    )
 }
