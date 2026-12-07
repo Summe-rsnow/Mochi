@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="156 236 714 566" width="24" height="24">
+  <defs>
+    <clipPath id="sakuraClip">
+      <path d="M 434 452 C 434 328, 534 268, 636 276 C 742 284, 814 358, 814 476 C 814 584, 738 648, 620 650 C 504 652, 434 576, 434 452 Z"/>
+    </clipPath>
+    <clipPath id="daifukuClip">
+      <path d="M 206 544 C 206 406, 316 344, 444 348 C 578 352, 666 426, 666 556 C 666 672, 576 742, 436 744 C 296 746, 206 670, 206 544 Z"/>
+    </clipPath>
+    <clipPath id="strawberryClip">
+      <path d="M 442 252 C 492 252, 540 296, 534 364 C 528 410, 488 432, 442 432 C 396 432, 356 410, 350 364 C 344 296, 392 252, 442 252 Z"/>
+    </clipPath>
+    <linearGradient id="leafGrad" x1="210" y1="620" x2="820" y2="770" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4ade80"/>
+      <stop offset="35%" stop-color="#16a34a"/>
+      <stop offset="76%" stop-color="#15803d"/>
+      <stop offset="100%" stop-color="#064e3b"/>
+    </linearGradient>
+    <radialGradient id="sakuraGrad" cx="584" cy="364" r="290" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fff1f2"/>
+      <stop offset="28%" stop-color="#fecdd3"/>
+      <stop offset="68%" stop-color="#f9a8d4"/>
+      <stop offset="100%" stop-color="#db2777"/>
+    </radialGradient>
+    <radialGradient id="daifukuGrad" cx="378" cy="442" r="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="42%" stop-color="#fdfaf4"/>
+      <stop offset="76%" stop-color="#ece3d5"/>
+      <stop offset="100%" stop-color="#c9bba6"/>
+    </radialGradient>
+    <radialGradient id="overlapAO" cx="546" cy="542" r="170" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4c0519" stop-opacity="0.42"/>
+      <stop offset="58%" stop-color="#4c0519" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#4c0519" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="strawberryGrad" cx="416" cy="306" r="136" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fda4af"/>
+      <stop offset="28%" stop-color="#f43f5e"/>
+      <stop offset="72%" stop-color="#be123c"/>
+      <stop offset="100%" stop-color="#7f1d1d"/>
+    </radialGradient>
+  </defs>
+
+  <path d="M 164 684 C 206 604, 344 580, 518 594 C 686 608, 810 648, 862 710 C 806 770, 670 792, 502 786 C 334 780, 210 744, 164 684 Z"
+        fill="url(#leafGrad)"/>
+  <path d="M 434 452 C 434 328, 534 268, 636 276 C 742 284, 814 358, 814 476 C 814 584, 738 648, 620 650 C 504 652, 434 576, 434 452 Z"
+        fill="url(#sakuraGrad)"/>
+  <g clip-path="url(#sakuraClip)">
+    <circle cx="546" cy="542" r="170" fill="url(#overlapAO)"/>
+  </g>
+  <path d="M 206 544 C 206 406, 316 344, 444 348 C 578 352, 666 426, 666 556 C 666 672, 576 742, 436 744 C 296 746, 206 670, 206 544 Z"
+        fill="url(#daifukuGrad)"/>
+  <path d="M 442 252 C 492 252, 540 296, 534 364 C 528 410, 488 432, 442 432 C 396 432, 356 410, 350 364 C 344 296, 392 252, 442 252 Z"
+        fill="url(#strawberryGrad)"/>
+  <g clip-path="url(#strawberryClip)">
+    <ellipse cx="404" cy="306" rx="22" ry="38" transform="rotate(-24 404 306)"
+             fill="#fff1f2" fill-opacity="0.62"/>
+  </g>
+</svg>

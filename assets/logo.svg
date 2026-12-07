@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="tileClip">
+      <rect x="64" y="64" width="896" height="896" rx="212"/>
+    </clipPath>
+    <clipPath id="sakuraClip">
+      <path d="M 434 452 C 434 328, 534 268, 636 276 C 742 284, 814 358, 814 476 C 814 584, 738 648, 620 650 C 504 652, 434 576, 434 452 Z"/>
+    </clipPath>
+    <clipPath id="daifukuClip">
+      <path d="M 206 544 C 206 406, 316 344, 444 348 C 578 352, 666 426, 666 556 C 666 672, 576 742, 436 744 C 296 746, 206 670, 206 544 Z"/>
+    </clipPath>
+    <clipPath id="strawberryClip">
+      <path d="M 442 232 C 474 234, 538 308, 530 374 C 524 416, 486 434, 442 434 C 398 434, 360 416, 354 374 C 346 308, 410 234, 442 232 Z"/>
+    </clipPath>
+
+    <linearGradient id="tileBg" x1="128" y1="72" x2="896" y2="952" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#161f33"/>
+      <stop offset="52%" stop-color="#0e1320"/>
+      <stop offset="100%" stop-color="#090c14"/>
+    </linearGradient>
+    <radialGradient id="topAura" cx="512" cy="368" r="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fda4af" stop-opacity="0.24"/>
+      <stop offset="52%" stop-color="#34d399" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#0e1320" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tileRim" x1="180" y1="64" x2="844" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fecdd3" stop-opacity="0.28"/>
+      <stop offset="50%" stop-color="#f472b6" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
+    </linearGradient>
+    <radialGradient id="levitateGlow" cx="512" cy="804" r="260" gradientUnits="userSpaceOnUse" gradientTransform="translate(0 724) scale(1 0.1)">
+      <stop offset="0%" stop-color="#f472b6" stop-opacity="0.30"/>
+      <stop offset="55%" stop-color="#10b981" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="leafGrad" x1="210" y1="620" x2="820" y2="770" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4ade80"/>
+      <stop offset="35%" stop-color="#16a34a"/>
+      <stop offset="76%" stop-color="#15803d"/>
+      <stop offset="100%" stop-color="#064e3b"/>
+    </linearGradient>
+    <radialGradient id="sakuraGrad" cx="584" cy="364" r="290" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fff1f2"/>
+      <stop offset="28%" stop-color="#fecdd3"/>
+      <stop offset="68%" stop-color="#f9a8d4"/>
+      <stop offset="100%" stop-color="#db2777"/>
+    </radialGradient>
+    <radialGradient id="sakuraTopGlow" cx="614" cy="342" r="126" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="daifukuGrad" cx="378" cy="442" r="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="42%" stop-color="#fdfaf4"/>
+      <stop offset="76%" stop-color="#ece3d5"/>
+      <stop offset="100%" stop-color="#c9bba6"/>
+    </radialGradient>
+    <radialGradient id="daifukuTopGlow" cx="354" cy="426" r="156" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="pinkBounce" cx="642" cy="542" r="136" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f9a8d4" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#fbcfe8" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#fbcfe8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="overlapAO" cx="546" cy="542" r="170" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4c0519" stop-opacity="0.42"/>
+      <stop offset="58%" stop-color="#4c0519" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#4c0519" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="strawberryGrad" cx="418" cy="300" r="144" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fda4af"/>
+      <stop offset="28%" stop-color="#f43f5e"/>
+      <stop offset="72%" stop-color="#be123c"/>
+      <stop offset="100%" stop-color="#7f1d1d"/>
+    </radialGradient>
+    <radialGradient id="nestShadow" cx="442" cy="410" r="106" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7c2d12" stop-opacity="0.34"/>
+      <stop offset="65%" stop-color="#7c2d12" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#7c2d12" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bottomAO" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#291d16" stop-opacity="0"/>
+      <stop offset="72%" stop-color="#291d16" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#291d16" stop-opacity="0.28"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="64" y="64" width="896" height="896" rx="212" fill="url(#tileBg)"/>
+  <g clip-path="url(#tileClip)">
+    <rect x="64" y="64" width="896" height="896" fill="url(#topAura)"/>
+  </g>
+  <rect x="65.25" y="65.25" width="893.5" height="893.5" rx="210.75"
+        fill="none" stroke="url(#tileRim)" stroke-width="2.5"/>
+
+  <ellipse cx="512" cy="776" rx="316" ry="38" fill="#04060b" fill-opacity="0.72"/>
+  <ellipse cx="512" cy="804" rx="268" ry="26" fill="url(#levitateGlow)"/>
+
+  <!-- 1. Emerald Leaf Cushion -->
+  <path d="M 164 684 C 206 604, 344 580, 518 594 C 686 608, 810 648, 862 710 C 806 770, 670 792, 502 786 C 334 780, 210 744, 164 684 Z"
+        fill="url(#leafGrad)"/>
+  <path d="M 192 686 C 344 676, 650 688, 832 710"
+        fill="none" stroke="#bbf7d0" stroke-width="5" stroke-linecap="round" stroke-opacity="0.42"/>
+
+  <!-- Contact shadows on leaf -->
+  <ellipse cx="624" cy="642" rx="184" ry="52" fill="#052e16" fill-opacity="0.44"/>
+  <ellipse cx="436" cy="722" rx="224" ry="52" fill="#052e16" fill-opacity="0.52"/>
+
+  <!-- 2. Back Sakura-Pink Mochi -->
+  <path d="M 434 452 C 434 328, 534 268, 636 276 C 742 284, 814 358, 814 476 C 814 584, 738 648, 620 650 C 504 652, 434 576, 434 452 Z"
+        fill="url(#sakuraGrad)"/>
+  <g clip-path="url(#sakuraClip)">
+    <circle cx="614" cy="342" r="126" fill="url(#sakuraTopGlow)"/>
+    <circle cx="546" cy="542" r="170" fill="url(#overlapAO)"/>
+    <rect x="434" y="270" width="384" height="384" fill="url(#bottomAO)"/>
+  </g>
+
+  <!-- 3. Front Snow-White Daifuku Mochi -->
+  <path d="M 206 544 C 206 406, 316 344, 444 348 C 578 352, 666 426, 666 556 C 666 672, 576 742, 436 744 C 296 746, 206 670, 206 544 Z"
+        fill="url(#daifukuGrad)"/>
+  <g clip-path="url(#daifukuClip)">
+    <ellipse cx="354" cy="426" rx="156" ry="92" transform="rotate(-14 354 426)" fill="url(#daifukuTopGlow)"/>
+    <circle cx="642" cy="542" r="136" fill="url(#pinkBounce)"/>
+    <ellipse cx="442" cy="408" rx="106" ry="54" fill="url(#nestShadow)"/>
+    <path d="M 244 656 C 324 726, 548 726, 628 656"
+          fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-opacity="0.30"/>
+    <rect x="206" y="344" width="464" height="404" fill="url(#bottomAO)"/>
+  </g>
+
+  <!-- 4. Sculpted Conical Strawberry Crown -->
+  <path d="M 442 232 C 474 234, 538 308, 530 374 C 524 416, 486 434, 442 434 C 398 434, 360 416, 354 374 C 346 308, 410 234, 442 232 Z"
+        fill="url(#strawberryGrad)"/>
+  <g clip-path="url(#strawberryClip)">
+    <ellipse cx="410" cy="306" rx="18" ry="38" transform="rotate(-18 410 306)"
+             fill="#fff1f2" fill-opacity="0.56"/>
+    <ellipse cx="444" cy="296" rx="3.2" ry="6" fill="#fef08a" fill-opacity="0.72"/>
+    <ellipse cx="478" cy="330" rx="3.2" ry="6" transform="rotate(14 478 330)" fill="#fef08a" fill-opacity="0.68"/>
+    <ellipse cx="408" cy="354" rx="3.2" ry="6" transform="rotate(-14 408 354)" fill="#fef08a" fill-opacity="0.65"/>
+    <ellipse cx="456" cy="366" rx="3.2" ry="6" fill="#fef08a" fill-opacity="0.65"/>
+    <ellipse cx="494" cy="382" rx="3.2" ry="6" transform="rotate(18 494 382)" fill="#fef08a" fill-opacity="0.58"/>
+    <ellipse cx="386" cy="386" rx="3.2" ry="6" transform="rotate(-18 386 386)" fill="#fef08a" fill-opacity="0.58"/>
+    <ellipse cx="436" cy="402" rx="3.2" ry="6" fill="#fef08a" fill-opacity="0.55"/>
+  </g>
+</svg>
