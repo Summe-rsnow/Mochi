@@ -198,18 +198,44 @@ pub fn paginate_blocks(
     horizontal_padding: f32,
     columns: NovelColumns,
 ) -> Vec<NovelPageSlice> {
+    paginate_blocks_with_margins(
+        blocks,
+        viewport_width,
+        viewport_height,
+        font_size,
+        line_height_mult,
+        paragraph_spacing,
+        horizontal_padding,
+        24.0,
+        columns,
+    )
+}
+
+/// Paginates `blocks` using explicit horizontal and vertical margins.
+#[allow(clippy::too_many_arguments)]
+pub fn paginate_blocks_with_margins(
+    blocks: &[NovelBlock],
+    viewport_width: f32,
+    viewport_height: f32,
+    font_size: f32,
+    line_height_mult: f32,
+    paragraph_spacing: f32,
+    horizontal_padding: f32,
+    vertical_padding: f32,
+    columns: NovelColumns,
+) -> Vec<NovelPageSlice> {
     if blocks.is_empty() {
         return Vec::new();
     }
 
     let content_max = match columns {
-        NovelColumns::Single => (viewport_width - horizontal_padding * 2.0).max(240.0),
+        NovelColumns::Single => (viewport_width - horizontal_padding * 2.0).max(200.0),
         NovelColumns::Double => {
-            let spread = (viewport_width - horizontal_padding * 2.0 - 57.0).max(480.0);
-            (spread * 0.5).max(220.0)
+            let spread = (viewport_width - horizontal_padding * 2.0 - 57.0).max(440.0);
+            (spread * 0.5).max(200.0)
         }
     };
-    let usable_height = (viewport_height - 116.0).max(220.0);
+    let usable_height = (viewport_height - vertical_padding * 2.0 - 30.0).max(180.0);
     let em_per_line = (content_max / (font_size * 1.02)).max(10.0);
     let line_height = font_size * line_height_mult;
 

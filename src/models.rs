@@ -49,6 +49,8 @@ pub struct NovelReaderSettings {
     pub font_size: u32,
     pub line_height_pct: u32,
     pub padding: u32,
+    pub vertical_padding: u32,
+    pub paragraph_spacing: u32,
     pub columns: NovelColumns,
     pub convert_sc: bool,
 }
@@ -60,7 +62,9 @@ impl Default for NovelReaderSettings {
             theme: NovelThemePreset::Sepia,
             font_size: 19,
             line_height_pct: 180,
-            padding: 48,
+            padding: 20,
+            vertical_padding: 12,
+            paragraph_spacing: 12,
             columns: NovelColumns::Single,
             convert_sc: false,
         }

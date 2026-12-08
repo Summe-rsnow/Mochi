@@ -1,6 +1,9 @@
 //! Shared dark-overlay HUD primitives for immersive manga and novel readers.
 
 use std::rc::Rc;
+use std::time::Duration;
+
+use bento::system_status::{read_system_status, SystemStatusSnapshot};
 
 use bento::bento_locale;
 use bento::ui::{color, icons, radius, styled_popover, MOTION_FAST_MS, MOTION_INSTANT_MS};
@@ -13,15 +16,16 @@ use nsh_core::prelude::*;
 use crate::i18n::{pages_count, tr};
 use crate::models::ReaderChapterInfo;
 
-/// Returns the active adaptive theme color so reader HUD chrome follows both
-/// the host app's Light/Dark mode and its brand accent palette.
+/// Forces an [`AdaptiveColor`] to always use its dark-mode variant so reader
+/// canvases, overlays, and popovers stay dark regardless of the outer Light/Dark theme.
 pub fn reader_dark(c: AdaptiveColor) -> AdaptiveColor {
-    c
+    AdaptiveColor::from(c.dark)
 }
 
-/// Reads a named semantic token from `theme.json`, adapting to the active Light/Dark theme.
+/// Reads a named semantic token from `theme.json` and locks it to its dark variant
+/// for immersive reader chrome.
 pub fn reader_color(name: &'static str) -> AdaptiveColor {
-    color(name)
+    AdaptiveColor::from(color(name).dark)
 }
 
 /// Outward focus ring styled for dark reader overlays.
@@ -179,31 +183,34 @@ where
     L: Fn() -> T + 'static,
     T: Into<SharedString>,
 {
+    let is_mobile = bento::shell::is_mobile_platform();
+    let btn_sz = if is_mobile { 44.0 } else { 32.0 };
+    let icon_sz = if is_mobile { 18.0 } else { 16.0 };
     let tip = move || -> SharedString { tooltip_label().into() };
-    view()
-        .window_drag(false)
-        .flex_shrink_0()
-        .tooltip(reader_hint_tooltip(tip))
-        .child(
-            button()
-                .on_press(on_press)
-                .disabled(disabled)
-                .accessibility_label(a11y_label)
-                .w(px(32.0))
-                .h(px(32.0))
-                .items_center()
-                .justify_center()
-                .rounded(radius)
-                .transition_transform()
-                .duration(move || if reduce_motion() { 0.0 } else { MOTION_FAST_MS })
-                .active(|s| s.scale(move || if reduce_motion() { 1.0_f32 } else { 0.95_f32 }))
-                .focus_visible(reader_focus_ring)
-                .disabled_style(|s| s.opacity(0.35))
-                .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
-                .child(reader_svg_icon(markup, 16.0, move || {
-                    reader_color("reader-overlay-foreground")
-                })),
-        )
+    let mut wrap = view().window_drag(false).flex_shrink_0();
+    if !is_mobile {
+        wrap = wrap.tooltip(reader_hint_tooltip(tip));
+    }
+    wrap.child(
+        button()
+            .on_press(on_press)
+            .disabled(disabled)
+            .accessibility_label(a11y_label)
+            .w(px(btn_sz))
+            .h(px(btn_sz))
+            .items_center()
+            .justify_center()
+            .rounded(radius)
+            .transition_transform()
+            .duration(move || if reduce_motion() { 0.0 } else { MOTION_FAST_MS })
+            .active(|s| s.scale(move || if reduce_motion() { 1.0_f32 } else { 0.95_f32 }))
+            .focus_visible(reader_focus_ring)
+            .disabled_style(|s| s.opacity(0.35))
+            .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
+            .child(reader_svg_icon(markup, icon_sz, move || {
+                reader_color("reader-overlay-foreground")
+            })),
+    )
 }
 
 /// Standard 32×32 icon button whose SVG markup reacts to state (e.g. fullscreen toggle).
@@ -325,13 +332,17 @@ where
 }
 
 /// Top-right minimize/maximize/close window controls for the dark reader HUD.
+/// Hidden automatically on mobile platforms (Android / iOS).
 pub fn reader_window_controls(win: WindowRef) -> impl IntoElement {
-    let win_min = win.clone();
-    let win_max_state = win.clone();
-    let win_max_label = win.clone();
-    let win_max_tip = win.clone();
-    let win_max_btn = win.clone();
-    let win_close = win;
+    when(
+        || !bento::shell::is_mobile_platform(),
+        move || {
+            let win_min = win.clone();
+            let win_max_state = win.clone();
+            let win_max_label = win.clone();
+            let win_max_tip = win.clone();
+            let win_max_btn = win.clone();
+            let win_close = win.clone();
 
     let min_glyph = view()
         .w(px(10.0))
@@ -437,6 +448,90 @@ pub fn reader_window_controls(win: WindowRef) -> impl IntoElement {
             win_close,
             close_glyph,
         ))
+        },
+    )
+}
+
+/// Slim bottom status bar displayed when the reader HUD is hidden.
+///
+/// Shows chapter/page progress on the left and local wall-clock time plus
+/// optional battery percentage (automatically hidden on battery-less desktops)
+/// on the right.
+pub fn reader_status_bar(
+    is_active: Rc<dyn Fn() -> bool>,
+    visible: Rc<dyn Fn() -> bool>,
+    left_text: Rc<dyn Fn() -> String>,
+    text_color: Rc<dyn Fn() -> AdaptiveColor>,
+) -> impl IntoElement {
+    let status = signal(read_system_status());
+
+    let active_chk = is_active.clone();
+    let vis_chk = visible.clone();
+    let polling_active = computed(move || active_chk() && vis_chk());
+    let poll_gen: Rc<std::cell::Cell<u64>> = Rc::new(std::cell::Cell::new(0));
+    effect(move || {
+        let my_gen = poll_gen.get().wrapping_add(1);
+        poll_gen.set(my_gen);
+        if !polling_active.get() {
+            return;
+        }
+        status.set(read_system_status());
+        let gen_loop = Rc::clone(&poll_gen);
+        spawn(async move {
+            loop {
+                timer(Duration::from_secs(30)).await;
+                if gen_loop.get() != my_gen || !polling_active.get_untracked() {
+                    break;
+                }
+                let next: SystemStatusSnapshot = read_system_status();
+                status.set(next);
+            }
+        });
+    });
+
+    let is_mobile = bento::shell::is_mobile_platform();
+    when(move || visible(), move || {
+        let lt = left_text.clone();
+        let tc1 = text_color.clone();
+        let tc2 = text_color.clone();
+        view()
+            .test_id("reader-status-bar")
+            .absolute()
+            .bottom(if is_mobile { px(12.0) } else { px(0.0) })
+            .left_0()
+            .right_0()
+            .h(px(24.0))
+            .px(if is_mobile { px(30.0) } else { px(12.0) })
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .z_index(10)
+            .pointer_events(PointerEvents::None)
+            .child(
+                text(move || lt())
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .text_xs()
+                    .tabular_nums()
+                    .number_of_lines(1)
+                    .text_color(move || tc1()),
+            )
+            .child(
+                text(move || {
+                    let s = status.get();
+                    match s.battery {
+                        Some(b) if b.charging => format!("{}  ⚡{}%", s.time_hhmm, b.percent),
+                        Some(b) => format!("{}  {}%", s.time_hhmm, b.percent),
+                        None => s.time_hhmm,
+                    }
+                })
+                .flex_shrink_0()
+                .text_xs()
+                .tabular_nums()
+                .text_color(move || tc2()),
+            )
+    })
 }
 
 /// Unified chapter / volume selector popover shared by both manga and novel readers.
@@ -448,9 +543,10 @@ pub fn reader_chapter_picker(
     set_open: Rc<dyn Fn(bool)>,
     on_select: Rc<dyn Fn(usize, String)>,
 ) -> impl IntoElement {
+    let trigger_h = if bento::shell::is_mobile_platform() { 40.0 } else { 30.0 };
     let trigger = button()
         .accessibility_label(move || Some(tr("ReaderChapters")))
-        .h(px(30.0))
+        .h(px(trigger_h))
         .max_w(px(320.0))
         .px_3()
         .flex_row()

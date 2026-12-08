@@ -17,8 +17,8 @@ use nsh_core::prelude::*;
 use crate::hud::{
     reader_chapter_picker, reader_color, reader_dark, reader_focus_ring, reader_hint_tooltip,
     reader_icon_button, reader_icon_button_reactive_icon, reader_segmented_group,
-    reader_segmented_item, reader_styled_popover, reader_svg_icon, reader_toggle_switch,
-    reader_window_controls,
+    reader_segmented_item, reader_status_bar, reader_styled_popover, reader_svg_icon,
+    reader_toggle_switch, reader_window_controls,
 };
 use crate::i18n::tr;
 use crate::models::{FitMode, PageLayout, ReaderChapterInfo, ReadingMode};
@@ -59,6 +59,9 @@ pub struct MangaReaderHost {
     pub set_quick_settings_open: Rc<dyn Fn(bool)>,
     pub close_popovers: Rc<dyn Fn() -> bool>,
     pub go_back: Rc<dyn Fn()>,
+    pub show_status_bar: Rc<dyn Fn() -> bool>,
+    pub set_show_status_bar: Rc<dyn Fn(bool)>,
+    pub save_image: Option<Rc<dyn Fn(usize)>>,
 }
 
 impl MangaReaderHost {
@@ -120,17 +123,32 @@ fn scroll_reader_view(
     scroll_list_ref: ElementRef,
     scroll_offset_y: Stored<f32>,
 ) -> impl IntoElement {
-    let initial_idx = untracked(|| (host.page)());
+    let initial_idx = untracked(|| {
+        let cnt = host.image_count();
+        if cnt == 0 {
+            0
+        } else {
+            (host.page)().min(cnt - 1)
+        }
+    });
     let h_count = host.clone();
     let h_item = host.clone();
     let h_keys = host.clone();
-    let h_view = host;
+    let h_view = host.clone();
+    let h_scroll = host;
+    let image_count_memo = computed(move || h_count.image_count());
+    let last_viewable_at: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
+    let last_viewable_scroll = last_viewable_at.clone();
+    let long_press_saved: Rc<Cell<bool>> = Rc::new(Cell::new(false));
 
     virtual_list(
-        move || h_count.image_count(),
+        move || image_count_memo.get(),
         move |at| {
             let h_loaded = h_item.clone();
             let h_hud = h_item.clone();
+            let h_save = h_item.save_image.clone();
+            let lp_press = Rc::clone(&long_press_saved);
+            let lp_save = Rc::clone(&long_press_saved);
             let h_img = h_item.clone();
             let h_fit1 = h_item.clone();
             let h_fit2 = h_item.clone();
@@ -144,7 +162,18 @@ fn scroll_reader_view(
                 .items_center()
                 .justify_center()
                 .py_1()
-                .on_press(move || (h_hud.toggle_hud)())
+                .on_press(move || {
+                    if lp_press.replace(false) {
+                        return;
+                    }
+                    (h_hud.toggle_hud)();
+                })
+                .on_long_press(move || {
+                    if let Some(cb) = &h_save {
+                        lp_save.set(true);
+                        cb(at.index());
+                    }
+                })
                 .child(
                     view()
                         .relative()
@@ -209,11 +238,12 @@ fn scroll_reader_view(
     .estimated_item_size(px(720.0))
     .initial_scroll_index(initial_idx)
     .viewability(Viewability {
-        view_area_coverage_threshold: None,
-        item_visible_threshold: Some(percentage(0.25)),
+        view_area_coverage_threshold: Some(percentage(0.15)),
+        item_visible_threshold: None,
     })
     .on_viewable_items_change(move |items: &ViewableItems| {
         if let Some((first, last)) = items.viewable {
+            last_viewable_at.set(Some(Instant::now()));
             (h_view.set_page)(first);
             untracked(|| {
                 let imgs = (h_view.images)();
@@ -226,6 +256,37 @@ fn scroll_reader_view(
     })
     .on_scroll(move |e: &ScrollEvent| {
         scroll_offset_y.replace(e.offset.y.0);
+        let total = image_count_memo.get_untracked();
+        if total == 0 {
+            return;
+        }
+        let max_scroll = (e.content_size.height.0 - e.size.height.0).max(0.0);
+        if max_scroll <= 1.0 {
+            return;
+        }
+        let y = e.offset.y.0;
+        let estimated = if y <= 2.0 {
+            Some(0usize)
+        } else if y >= max_scroll - 2.0 {
+            Some(total.saturating_sub(1))
+        } else if last_viewable_scroll.get().is_none() {
+            let ratio = (y / max_scroll).clamp(0.0, 1.0);
+            Some(((ratio * total.saturating_sub(1) as f32).round() as usize).min(total - 1))
+        } else {
+            None
+        };
+        if let Some(target) = estimated
+            && untracked(|| (h_scroll.page)()) != target
+        {
+            (h_scroll.set_page)(target);
+            untracked(|| {
+                let imgs = (h_scroll.images)();
+                let end = (target + 4).min(imgs.len().saturating_sub(1));
+                for path in imgs.iter().take(end + 1).skip(target) {
+                    (h_scroll.request_image)(path);
+                }
+            });
+        }
     })
     .element_ref(&scroll_list_ref)
     .flex_1()
@@ -240,8 +301,15 @@ fn single_page_view(
     let h_img = host.clone();
     let h_fit1 = host.clone();
     let h_fit2 = host.clone();
-    let h_fit3 = host;
+    let h_fit3 = host.clone();
+    let h_save = host.save_image;
+    let idx_save = index_fn.clone();
     image(move || h_img.page_image_src_or_request(index_fn()))
+        .on_long_press(move || {
+            if let Some(cb) = &h_save {
+                cb(untracked(&idx_save));
+            }
+        })
         .object_fit(move || match (h_fit1.fit_mode)() {
             FitMode::Actual => ResizeMode::Center,
             _ => ResizeMode::Contain,
@@ -275,8 +343,15 @@ fn spread_slot_view(
                 let h_fit1 = host.clone();
                 let h_fit2 = host.clone();
                 let h_fit3 = host.clone();
+                let h_save = host.save_image.clone();
                 let idx_img = index_fn.clone();
+                let idx_save = index_fn.clone();
                 image(move || h_img.page_image_src_or_request(idx_img()))
+                    .on_long_press(move || {
+                        if let Some(cb) = &h_save {
+                            cb(untracked(&idx_save));
+                        }
+                    })
                     .object_fit(move || match (h_fit1.fit_mode)() {
                         FitMode::Actual => ResizeMode::Center,
                         _ => ResizeMode::Contain,
@@ -307,6 +382,7 @@ fn pageflip_reader_view(
     let swipe_start: Rc<Cell<Option<(f32, f32)>>> = Rc::new(Cell::new(None));
     let swipe_last: Rc<Cell<Option<(f32, f32)>>> = Rc::new(Cell::new(None));
     let drag_moved: Rc<Cell<bool>> = Rc::new(Cell::new(false));
+    let last_swipe_turn: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
 
     let dl_down = Rc::clone(&drag_last);
     let ss_down = Rc::clone(&swipe_start);
@@ -329,6 +405,25 @@ fn pageflip_reader_view(
     let dm_center = Rc::clone(&drag_moved);
     let dm_right = Rc::clone(&drag_moved);
 
+    let dl_touch_grant = Rc::clone(&drag_last);
+    let ss_touch_grant = Rc::clone(&swipe_start);
+    let sl_touch_grant = Rc::clone(&swipe_last);
+    let dm_touch_grant = Rc::clone(&drag_moved);
+    let dl_touch_move = Rc::clone(&drag_last);
+    let dm_touch_move = Rc::clone(&drag_moved);
+    let dl_touch_end = Rc::clone(&drag_last);
+    let ss_touch_end = Rc::clone(&swipe_start);
+    let sl_touch_end = Rc::clone(&swipe_last);
+    let dm_touch_end = Rc::clone(&drag_moved);
+    let st_touch_end = Rc::clone(&last_swipe_turn);
+    let dl_touch_term = Rc::clone(&drag_last);
+    let ss_touch_term = Rc::clone(&swipe_start);
+    let sl_touch_term = Rc::clone(&swipe_last);
+    let dm_touch_term = Rc::clone(&drag_moved);
+    let h_touch_end = host.clone();
+    let h_long_save = host.clone();
+    let dm_long_save = Rc::clone(&drag_moved);
+
     let h_dbl = host.clone();
     let h_spread = host.clone();
     let h_single = host.clone();
@@ -344,6 +439,79 @@ fn pageflip_reader_view(
         .h_full()
         .relative()
         .overflow_hidden()
+        .claim_touches(TouchClaim::on_move().capture().ask(move |req: &ClaimRequest| {
+            let dx = req.event.gesture.delta.x.0.abs();
+            let dy = req.event.gesture.delta.y.0.abs();
+            if zoom.get_untracked() > 1.0 {
+                if dx > 6.0 || dy > 6.0 {
+                    req.claim();
+                }
+            } else if dx > 10.0 && dx > dy * 1.1 {
+                req.claim();
+            }
+        }))
+        .keep_touches(true)
+        .on_responder_grant(move |e: &ResponderEvent| {
+            dm_touch_grant.set(true);
+            ss_touch_grant.set(None);
+            sl_touch_grant.set(None);
+            dl_touch_grant.set(Some((e.page.x.0, e.page.y.0)));
+        })
+        .on_responder_move(move |e: &ResponderEvent| {
+            dm_touch_move.set(true);
+            if zoom.get_untracked() > 1.0 {
+                let x = e.page.x.0;
+                let y = e.page.y.0;
+                if let Some((lx, ly)) = dl_touch_move.get() {
+                    let dx = x - lx;
+                    let dy = y - ly;
+                    if dx.abs() > 0.0 || dy.abs() > 0.0 {
+                        dl_touch_move.set(Some((x, y)));
+                        let (px0, py0) = pan.get_untracked();
+                        pan.set((px0 + dx, py0 + dy));
+                    }
+                } else {
+                    dl_touch_move.set(Some((x, y)));
+                }
+            }
+        })
+        .on_responder_release(move |e: &ResponderEvent| {
+            dl_touch_end.set(None);
+            ss_touch_end.set(None);
+            sl_touch_end.set(None);
+            dm_touch_end.set(true);
+            if zoom.get_untracked() <= 1.0 {
+                let dx = e.gesture.delta.x.0;
+                let dy = e.gesture.delta.y.0;
+                let vx = e.gesture.vx;
+                if (dx.abs() >= 36.0 || vx.abs() >= 350.0) && dx.abs() > dy.abs() * 1.1 {
+                    let now = Instant::now();
+                    let allow = st_touch_end
+                        .get()
+                        .is_none_or(|prev| now.duration_since(prev) >= Duration::from_millis(180));
+                    if allow {
+                        st_touch_end.set(Some(now));
+                        let go_next = if dx.abs() >= 36.0 { dx < 0.0 } else { vx < 0.0 };
+                        let h_defer = h_touch_end.clone();
+                        // Defer page/chapter switch out of on_responder_release so the
+                        // touch responder finishes releasing cleanly before loading unmounts this view.
+                        spawn(async move {
+                            if go_next {
+                                (h_defer.next_page)();
+                            } else {
+                                (h_defer.prev_page)();
+                            }
+                        });
+                    }
+                }
+            }
+        })
+        .on_responder_terminate(move |_: &ResponderEvent| {
+            dl_touch_term.set(None);
+            ss_touch_term.set(None);
+            sl_touch_term.set(None);
+            dm_touch_term.set(false);
+        })
         .on_press_down(move |e: &PressEvent| {
             let pos = (e.page_position.x.0, e.page_position.y.0);
             dm_down.set(false);
@@ -475,7 +643,8 @@ fn pageflip_reader_view(
                         .h_full()
                         .on_press(move || {
                             if !dm_left.replace(false) {
-                                (h_prev.prev_page)();
+                                let h = h_prev.clone();
+                                spawn(async move { (h.prev_page)() });
                             }
                         }),
                 )
@@ -487,6 +656,12 @@ fn pageflip_reader_view(
                             if !dm_center.replace(false) {
                                 (h_hud.toggle_hud)();
                             }
+                        })
+                        .on_long_press(move || {
+                            dm_long_save.set(true);
+                            if let Some(cb) = &h_long_save.save_image {
+                                cb(untracked(|| (h_long_save.page)()));
+                            }
                         }),
                 )
                 .child(
@@ -495,7 +670,8 @@ fn pageflip_reader_view(
                         .h_full()
                         .on_press(move || {
                             if !dm_right.replace(false) {
-                                (h_next.next_page)();
+                                let h = h_next.clone();
+                                spawn(async move { (h.next_page)() });
                             }
                         }),
                 ),
@@ -533,10 +709,11 @@ fn quick_settings_popover(
     zoom: Signal<f32>,
     pan: Signal<(f32, f32)>,
 ) -> impl IntoElement {
+    let trigger_sz = if bento::shell::is_mobile_platform() { 44.0 } else { 32.0 };
     let trigger = button()
         .accessibility_label(move || Some(tr("ReaderSettings")))
-        .w(px(32.0))
-        .h(px(32.0))
+        .w(px(trigger_sz))
+        .h(px(trigger_sz))
         .items_center()
         .justify_center()
         .rounded(radius)
@@ -559,6 +736,8 @@ fn quick_settings_popover(
     let h_l = host.clone();
     let h_rtl_c = host.clone();
     let h_rtl_s = host.clone();
+    let h_sb_c = host.clone();
+    let h_sb_s = host.clone();
 
     let fit_item = |mode: FitMode, key: &'static str| {
         let hc = host.clone();
@@ -661,6 +840,14 @@ fn quick_settings_popover(
                             ),
                         ))
                         .child(quick_settings_row(
+                            "ReaderStatusBar",
+                            reader_toggle_switch(
+                                move || (h_sb_c.show_status_bar)(),
+                                move || Some(tr("ReaderStatusBar")),
+                                move |v| (h_sb_s.set_show_status_bar)(v),
+                            ),
+                        ))
+                        .child(quick_settings_row(
                             "ReaderResetZoom",
                             view()
                                 .flex_row()
@@ -759,6 +946,15 @@ fn hud_top_bar(
     let h_next = host.clone();
     let h_qs = host;
 
+    let is_mobile = bento::shell::is_mobile_platform();
+    let top_notch_inset = move || {
+        if is_mobile {
+            nsh_core::element::safe_area().top.0.max(36.0)
+        } else {
+            0.0
+        }
+    };
+
     let bar = view()
         .test_id("reader-hud-top")
         .absolute()
@@ -766,7 +962,8 @@ fn hud_top_bar(
         .left_0()
         .right_0()
         .z_index(20)
-        .h(move || px(title_bar().top.0.max(48.0)))
+        .pt(move || px(top_notch_inset()))
+        .h(move || px(top_notch_inset() + title_bar().top.0.max(48.0)))
         .pl(move || px(title_bar().left.0 + 12.0))
         .pr(move || px(title_bar().right.0 + 12.0))
         .flex_row()
@@ -836,29 +1033,38 @@ fn hud_top_bar(
                 .items_center()
                 .gap_1p5()
                 .child(quick_settings_popover(h_qs, zoom, pan))
-                .child(reader_icon_button_reactive_icon(
+                .child(when(
+                    || !bento::shell::is_mobile_platform(),
                     move || {
-                        if is_window_fullscreen(&win_fs_icon) {
-                            icons::MINIMIZE
-                        } else {
-                            icons::MAXIMIZE
-                        }
+                        let win_fs_icon = win_fs_icon.clone();
+                        let win_fs_label = win_fs_label.clone();
+                        let win_fs_tip = win_fs_tip.clone();
+                        let win_fs = win_fs.clone();
+                        reader_icon_button_reactive_icon(
+                            move || {
+                                if is_window_fullscreen(&win_fs_icon) {
+                                    icons::MINIMIZE
+                                } else {
+                                    icons::MAXIMIZE
+                                }
+                            },
+                            move || {
+                                Some(if is_window_fullscreen(&win_fs_label) {
+                                    tr("ReaderExitFullscreen")
+                                } else {
+                                    tr("ReaderFullscreen")
+                                })
+                            },
+                            move || {
+                                if is_window_fullscreen(&win_fs_tip) {
+                                    tr("ReaderExitFullscreen")
+                                } else {
+                                    tr("ReaderFullscreenToolTip")
+                                }
+                            },
+                            move || toggle_window_fullscreen(&win_fs),
+                        )
                     },
-                    move || {
-                        Some(if is_window_fullscreen(&win_fs_label) {
-                            tr("ReaderExitFullscreen")
-                        } else {
-                            tr("ReaderFullscreen")
-                        })
-                    },
-                    move || {
-                        if is_window_fullscreen(&win_fs_tip) {
-                            tr("ReaderExitFullscreen")
-                        } else {
-                            tr("ReaderFullscreenToolTip")
-                        }
-                    },
-                    move || toggle_window_fullscreen(&win_fs),
                 ))
                 .child(when(
                     move || !is_window_fullscreen(&win_ctrl_vis),
@@ -1101,7 +1307,10 @@ fn hud_bottom_pill(
     let h_r_a11y = host.clone();
     let h_r_tip = host.clone();
     let h_r_dis = host.clone();
-    let h_r_go = host;
+    let h_r_go = host.clone();
+    let h_save_dis = host.clone();
+    let h_save_page = host.clone();
+    let h_save_cb = host.save_image;
 
     let pill = view()
         .test_id("reader-hud-bottom")
@@ -1190,6 +1399,28 @@ fn hud_bottom_pill(
                 } else {
                     (h_r_go.next_page)();
                 }
+            },
+        ))
+        .child(when(
+            {
+                let has_save = h_save_cb.is_some();
+                move || has_save
+            },
+            move || {
+                let h_sd = h_save_dis.clone();
+                let h_sp = h_save_page.clone();
+                let cb = h_save_cb.clone();
+                reader_icon_button(
+                    icons::DOWNLOAD,
+                    move || Some(tr("ReaderSaveImage")),
+                    move || tr("ReaderSaveImage"),
+                    move || h_sd.image_count() == 0,
+                    move || {
+                        if let Some(save) = &cb {
+                            save(untracked(|| (h_sp.page)()));
+                        }
+                    },
+                )
             },
         ));
 
@@ -1369,7 +1600,10 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
     let h_top_vis = host.clone();
     let h_top = host.clone();
     let h_bot_vis = host.clone();
-    let h_bot = host;
+    let h_bot = host.clone();
+    let h_sb_act = host.clone();
+    let h_sb_vis = host.clone();
+    let h_sb_txt = host;
 
     view()
         .test_id("reader-canvas")
@@ -1510,5 +1744,24 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                     list_for_pill.clone(),
                 )
             },
+        ))
+        .child(reader_status_bar(
+            Rc::new(move || (h_sb_act.is_active)()),
+            Rc::new(move || (h_sb_vis.show_status_bar)() && !(h_sb_vis.hud_visible)()),
+            Rc::new(move || {
+                let total = h_sb_txt.image_count();
+                let cur = if total == 0 {
+                    0
+                } else {
+                    ((h_sb_txt.page)() + 1).min(total)
+                };
+                let ch = (h_sb_txt.current_chapter_name)();
+                if ch.is_empty() {
+                    format!("{cur} / {total}")
+                } else {
+                    format!("{ch}  ·  {cur} / {total}")
+                }
+            }),
+            Rc::new(|| reader_color("reader-overlay-muted")),
         ))
 }

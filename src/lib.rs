@@ -14,7 +14,8 @@ pub mod novel_reader;
 pub use manga_reader::{manga_reader_screen, MangaReaderHost};
 pub use models::{FitMode, NovelReaderSettings, PageLayout, ReaderChapterInfo, ReadingMode};
 pub use novel::{
-    align_page_for_columns, convert_blocks, find_page_for_offset, paginate_blocks, NovelBlock,
-    NovelColumns, NovelPageMode, NovelPageSlice, NovelThemePreset,
+    align_page_for_columns, convert_blocks, find_page_for_offset, paginate_blocks,
+    paginate_blocks_with_margins, NovelBlock, NovelColumns, NovelPageMode, NovelPageSlice,
+    NovelThemePreset,
 };
 pub use novel_reader::{novel_reader_screen, NovelReaderHost};

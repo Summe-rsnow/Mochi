@@ -18,13 +18,14 @@ use nsh_core::prelude::*;
 use crate::hud::{
     reader_chapter_picker, reader_color, reader_dark, reader_focus_ring, reader_hint_tooltip,
     reader_icon_button, reader_icon_button_reactive_icon, reader_segmented_group,
-    reader_segmented_item, reader_styled_popover, reader_toggle_switch, reader_window_controls,
+    reader_segmented_item, reader_status_bar, reader_styled_popover, reader_toggle_switch,
+    reader_window_controls,
 };
 use crate::i18n::tr;
 use crate::models::{NovelReaderSettings, ReaderChapterInfo};
 use crate::novel::{
-    align_page_for_columns, convert_blocks, find_page_for_offset, paginate_blocks, NovelBlock,
-    NovelColumns, NovelPageMode, NovelPageSlice, NovelThemePreset,
+    align_page_for_columns, convert_blocks, find_page_for_offset, paginate_blocks_with_margins,
+    NovelBlock, NovelColumns, NovelPageMode, NovelPageSlice, NovelThemePreset,
 };
 
 /// Host adapter connecting a local (`Mango`) or online (`Matcha`) store to [`novel_reader_screen`].
@@ -42,8 +43,12 @@ pub struct NovelReaderHost {
     pub set_font_size: Rc<dyn Fn(u32)>,
     pub set_line_height_pct: Rc<dyn Fn(u32)>,
     pub set_padding: Rc<dyn Fn(u32)>,
+    pub set_vertical_padding: Rc<dyn Fn(u32)>,
+    pub set_paragraph_spacing: Rc<dyn Fn(u32)>,
     pub set_columns: Rc<dyn Fn(NovelColumns)>,
     pub set_convert_sc: Rc<dyn Fn(bool)>,
+    pub show_status_bar: Rc<dyn Fn() -> bool>,
+    pub set_show_status_bar: Rc<dyn Fn(bool)>,
     pub chapters: Rc<dyn Fn() -> Vec<ReaderChapterInfo>>,
     pub chapter_index: Rc<dyn Fn() -> usize>,
     pub prev_chapter: Rc<dyn Fn()>,
@@ -125,14 +130,15 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
         let s = (h_pages.settings)();
         let (vw, vh) = viewport_size.get();
         let cols = effective_columns.get();
-        paginate_blocks(
+        paginate_blocks_with_margins(
             &blocks,
             vw,
             vh,
             s.font_size as f32,
             s.line_height_pct as f32 / 100.0,
-            14.0,
+            s.paragraph_spacing as f32,
             s.padding as f32,
+            s.vertical_padding as f32,
             cols,
         )
     });
@@ -148,6 +154,11 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
         }
         let target = align_page_for_columns(find_page_for_offset(&list, offset), cols, list.len());
         page_idx.set(target);
+        if offset == usize::MAX {
+            if let Some(slice) = list.get(target) {
+                (h_align.set_char_offset)(slice.start_char_offset);
+            }
+        }
     });
 
     let trigger_flip = {
@@ -518,7 +529,13 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
                     let flip_n_zone = flip_n_zone.clone();
 
                     when(is_scroll_mode.clone(), move || {
-                        novel_scroll_surface(h_scroll.clone(), effective_blocks, lightbox_src)
+                        novel_scroll_surface(
+                            h_scroll.clone(),
+                            effective_blocks,
+                            pages,
+                            page_idx,
+                            lightbox_src,
+                        )
                     })
                     .otherwise(move || {
                         novel_paginated_surface(
@@ -544,39 +561,99 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
         )
         .child(novel_top_hud(win, h_top))
         .child(novel_bottom_hud(
-            h_bottom,
+            h_bottom.clone(),
             pages,
             page_idx,
             effective_columns,
             trigger_flip,
         ))
+        .child({
+            let h_sb_act = h_bottom.clone();
+            let h_sb_vis = h_bottom.clone();
+            let h_sb_txt = h_bottom.clone();
+            let h_sb_col = h_bottom;
+            reader_status_bar(
+                Rc::new(move || (h_sb_act.is_active)()),
+                Rc::new(move || (h_sb_vis.show_status_bar)() && !(h_sb_vis.hud_visible)()),
+                Rc::new(move || {
+                    let chs = (h_sb_txt.chapters)();
+                    let ci = (h_sb_txt.chapter_index)();
+                    let ch_name = chs.get(ci).map(|c| c.name.as_str()).unwrap_or("");
+                    let total = pages.with(Vec::len);
+                    let cur = if total == 0 {
+                        0
+                    } else {
+                        (page_idx.get() + 1).min(total)
+                    };
+                    if ch_name.is_empty() {
+                        format!("{cur} / {total}")
+                    } else {
+                        format!("{ch_name}  ·  {cur} / {total}")
+                    }
+                }),
+                Rc::new(move || h_sb_col.muted()),
+            )
+        })
         .child(illustration_lightbox(h_lightbox, lightbox_src))
 }
 
 fn novel_scroll_surface(
     host: NovelReaderHost,
     blocks: Memo<Vec<NovelBlock>>,
+    pages: Memo<Vec<NovelPageSlice>>,
+    page_idx: Signal<usize>,
     lightbox_src: Signal<Option<String>>,
 ) -> impl IntoElement {
     let h_hud = host.clone();
+    let h_vpad_top = host.clone();
+    let h_vpad_bot = host.clone();
     let h_pad = host.clone();
+    let h_gap = host.clone();
+    let h_scroll = host.clone();
     let h_dyn = host;
 
     scroll()
         .flex_1()
         .h_full()
+        .on_scroll(move |e: &ScrollEvent| {
+            let max_scroll = (e.content_size.height.0 - e.size.height.0).max(0.0);
+            if max_scroll <= 1.0 {
+                return;
+            }
+            let ratio = (e.offset.y.0 / max_scroll).clamp(0.0, 1.0);
+            pages.with_untracked(|list| {
+                if !list.is_empty() {
+                    let target = ((ratio * list.len().saturating_sub(1) as f32).round() as usize)
+                        .min(list.len() - 1);
+                    if page_idx.get_untracked() != target {
+                        page_idx.set(target);
+                        if let Some(slice) = list.get(target) {
+                            (h_scroll.set_char_offset)(slice.start_char_offset);
+                        }
+                    }
+                }
+            });
+        })
         .child(
             view()
                 .w_full()
                 .items_center()
-                .pt(px(64.0))
-                .pb(px(72.0))
+                .pt(move || px((h_vpad_top.settings)().vertical_padding as f32))
+                .pb(move || {
+                    let base = (h_vpad_bot.settings)().vertical_padding as f32;
+                    let reserve = if (h_vpad_bot.show_status_bar)() {
+                        if bento::shell::is_mobile_platform() { 42.0 } else { 28.0 }
+                    } else {
+                        8.0
+                    };
+                    px(base + reserve)
+                })
                 .on_press(move || (h_hud.toggle_hud)())
                 .child(
                     view()
                         .w_full()
                         .px(move || px((h_pad.settings)().padding as f32))
-                        .gap_3()
+                        .gap(move || px((h_gap.settings)().paragraph_spacing as f32))
                         .child(dynamic(move || {
                             let list = blocks.get();
                             if list.is_empty() {
@@ -591,7 +668,10 @@ fn novel_scroll_surface(
                                     )
                                     .into_element();
                             }
-                            let mut col = view().w_full().gap_3();
+                            let h_col_gap = h_dyn.clone();
+                            let mut col = view()
+                                .w_full()
+                                .gap(move || px((h_col_gap.settings)().paragraph_spacing as f32));
                             for b in list {
                                 col = col.child(render_novel_block(
                                     h_dyn.clone(),
@@ -645,6 +725,18 @@ fn novel_paginated_surface(
     let dm_center = Rc::clone(&drag_moved);
     let dm_right = Rc::clone(&drag_moved);
 
+    let dm_touch_grant = Rc::clone(&drag_moved);
+    let dm_touch_end = Rc::clone(&drag_moved);
+    let dm_touch_term = Rc::clone(&drag_moved);
+    let ss_touch_end = Rc::clone(&swipe_start);
+    let sl_touch_end = Rc::clone(&swipe_last);
+    let ss_touch_term = Rc::clone(&swipe_start);
+    let sl_touch_term = Rc::clone(&swipe_last);
+    let last_swipe_turn: Rc<Cell<Option<std::time::Instant>>> = Rc::new(Cell::new(None));
+    let st_touch_end = Rc::clone(&last_swipe_turn);
+    let fp_touch_end = flip_prev.clone();
+    let fn_touch_end = flip_next.clone();
+
     let fp_swipe_up = flip_prev.clone();
     let fn_swipe_up = flip_next.clone();
     let fp_swipe_press_up = flip_prev.clone();
@@ -664,6 +756,49 @@ fn novel_paginated_surface(
         .h_full()
         .relative()
         .overflow_hidden()
+        .claim_touches(TouchClaim::on_move().capture().ask(move |req: &ClaimRequest| {
+            let dx = req.event.gesture.delta.x.0.abs();
+            let dy = req.event.gesture.delta.y.0.abs();
+            if dx > 10.0 && dx > dy * 1.1 {
+                req.claim();
+            }
+        }))
+        .keep_touches(true)
+        .on_responder_grant(move |_: &ResponderEvent| {
+            dm_touch_grant.set(true);
+        })
+        .on_responder_release(move |e: &ResponderEvent| {
+            ss_touch_end.set(None);
+            sl_touch_end.set(None);
+            dm_touch_end.set(true);
+            let dx = e.gesture.delta.x.0;
+            let dy = e.gesture.delta.y.0;
+            let vx = e.gesture.vx;
+            if (dx.abs() >= 36.0 || vx.abs() >= 350.0) && dx.abs() > dy.abs() * 1.1 {
+                let now = std::time::Instant::now();
+                let allow = st_touch_end.get().is_none_or(|prev| {
+                    now.duration_since(prev) >= std::time::Duration::from_millis(180)
+                });
+                if allow {
+                    st_touch_end.set(Some(now));
+                    let go_next = if dx.abs() >= 36.0 { dx < 0.0 } else { vx < 0.0 };
+                    let fn_defer = fn_touch_end.clone();
+                    let fp_defer = fp_touch_end.clone();
+                    spawn(async move {
+                        if go_next {
+                            fn_defer(1);
+                        } else {
+                            fp_defer(-1);
+                        }
+                    });
+                }
+            }
+        })
+        .on_responder_terminate(move |_: &ResponderEvent| {
+            ss_touch_term.set(None);
+            sl_touch_term.set(None);
+            dm_touch_term.set(false);
+        })
         .on_press_down(move |e: &PressEvent| {
             let pos = (e.page_position.x.0, e.page_position.y.0);
             dm_down.set(false);
@@ -832,13 +967,23 @@ fn render_spread_sheet(
     lightbox_src: Signal<Option<String>>,
 ) -> impl IntoElement {
     let h_pad = host.clone();
+    let h_vpad_top = host.clone();
+    let h_vpad_bot = host.clone();
     let pad = move || px((h_pad.settings)().padding as f32);
 
     view()
         .flex_1()
         .h_full()
-        .pt(px(56.0))
-        .pb(px(54.0))
+        .pt(move || px((h_vpad_top.settings)().vertical_padding as f32))
+        .pb(move || {
+            let base = (h_vpad_bot.settings)().vertical_padding as f32;
+            let reserve = if (h_vpad_bot.show_status_bar)() {
+                if bento::shell::is_mobile_platform() { 42.0 } else { 24.0 }
+            } else {
+                4.0
+            };
+            px(base + reserve)
+        })
         .px(pad)
         .items_center()
         .justify_center()
@@ -906,7 +1051,11 @@ fn render_single_slice(
             ))
             .into_element();
     }
-    let mut col = view().flex_1().w_full().gap(px(14.0));
+    let h_gap = host.clone();
+    let mut col = view()
+        .flex_1()
+        .w_full()
+        .gap(move || px((h_gap.settings)().paragraph_spacing as f32));
     for b in s.blocks {
         col = col.child(render_novel_block(host.clone(), b, false, lightbox_src));
     }
@@ -1031,6 +1180,15 @@ fn novel_top_hud(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
             let win_not_fs = win_not_fs.clone();
             let win_ctrl = win_ctrl.clone();
 
+            let is_mobile = bento::shell::is_mobile_platform();
+            let top_notch_inset = move || {
+                if is_mobile {
+                    nsh_core::element::safe_area().top.0.max(36.0)
+                } else {
+                    0.0
+                }
+            };
+
             let bar = view()
                 .test_id("reader-hud-top")
                 .absolute()
@@ -1038,7 +1196,8 @@ fn novel_top_hud(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
                 .left_0()
                 .right_0()
                 .z_index(20)
-                .h(move || px(title_bar().top.0.max(48.0)))
+                .pt(move || px(top_notch_inset()))
+                .h(move || px(top_notch_inset() + title_bar().top.0.max(48.0)))
                 .pl(move || px(title_bar().left.0 + 12.0))
                 .pr(move || px(title_bar().right.0 + 12.0))
                 .flex_row()
@@ -1115,29 +1274,38 @@ fn novel_top_hud(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
                         .items_center()
                         .gap_1p5()
                         .child(novel_settings_popover(h_settings))
-                        .child(reader_icon_button_reactive_icon(
+                        .child(when(
+                            || !bento::shell::is_mobile_platform(),
                             move || {
-                                if is_window_fullscreen(&win_fs_icon) {
-                                    icons::MINIMIZE
-                                } else {
-                                    icons::MAXIMIZE
-                                }
+                                let win_fs_icon = win_fs_icon.clone();
+                                let win_fs_label = win_fs_label.clone();
+                                let win_fs_tip = win_fs_tip.clone();
+                                let win_fs = win_fs.clone();
+                                reader_icon_button_reactive_icon(
+                                    move || {
+                                        if is_window_fullscreen(&win_fs_icon) {
+                                            icons::MINIMIZE
+                                        } else {
+                                            icons::MAXIMIZE
+                                        }
+                                    },
+                                    move || {
+                                        Some(if is_window_fullscreen(&win_fs_label) {
+                                            tr("ReaderExitFullscreen")
+                                        } else {
+                                            tr("ReaderFullscreen")
+                                        })
+                                    },
+                                    move || {
+                                        if is_window_fullscreen(&win_fs_tip) {
+                                            tr("ReaderExitFullscreen")
+                                        } else {
+                                            tr("ReaderFullscreenToolTip")
+                                        }
+                                    },
+                                    move || toggle_window_fullscreen(&win_fs),
+                                )
                             },
-                            move || {
-                                Some(if is_window_fullscreen(&win_fs_label) {
-                                    tr("ReaderExitFullscreen")
-                                } else {
-                                    tr("ReaderFullscreen")
-                                })
-                            },
-                            move || {
-                                if is_window_fullscreen(&win_fs_tip) {
-                                    tr("ReaderExitFullscreen")
-                                } else {
-                                    tr("ReaderFullscreenToolTip")
-                                }
-                            },
-                            move || toggle_window_fullscreen(&win_fs),
                         ))
                         .child(when(
                             move || !is_window_fullscreen(&win_not_fs),
@@ -1305,8 +1473,16 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
     let h_pd_v = host.clone();
     let h_pd_d = host.clone();
     let h_pd_i = host.clone();
+    let h_vp_v = host.clone();
+    let h_vp_d = host.clone();
+    let h_vp_i = host.clone();
+    let h_pg_v = host.clone();
+    let h_pg_d = host.clone();
+    let h_pg_i = host.clone();
     let h_sc_c = host.clone();
     let h_sc_s = host.clone();
+    let h_sb_c = host.clone();
+    let h_sb_s = host.clone();
 
     view().window_drag(false).child(
         reader_styled_popover()
@@ -1407,9 +1583,35 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
                         "NovelPadding",
                         Rc::new(move || format!("{}px", (h_pd_v.settings)().padding)),
                         Rc::new(move || {
-                            (h_pd_d.set_padding)((h_pd_d.settings)().padding.saturating_sub(16))
+                            (h_pd_d.set_padding)((h_pd_d.settings)().padding.saturating_sub(4))
                         }),
-                        Rc::new(move || (h_pd_i.set_padding)((h_pd_i.settings)().padding + 16)),
+                        Rc::new(move || (h_pd_i.set_padding)((h_pd_i.settings)().padding + 4)),
+                    ))
+                    .child(stepper_row(
+                        "NovelVerticalPadding",
+                        Rc::new(move || format!("{}px", (h_vp_v.settings)().vertical_padding)),
+                        Rc::new(move || {
+                            (h_vp_d.set_vertical_padding)(
+                                (h_vp_d.settings)().vertical_padding.saturating_sub(4),
+                            )
+                        }),
+                        Rc::new(move || {
+                            (h_vp_i.set_vertical_padding)((h_vp_i.settings)().vertical_padding + 4)
+                        }),
+                    ))
+                    .child(stepper_row(
+                        "NovelParagraphSpacing",
+                        Rc::new(move || format!("{}px", (h_pg_v.settings)().paragraph_spacing)),
+                        Rc::new(move || {
+                            (h_pg_d.set_paragraph_spacing)(
+                                (h_pg_d.settings)().paragraph_spacing.saturating_sub(2),
+                            )
+                        }),
+                        Rc::new(move || {
+                            (h_pg_i.set_paragraph_spacing)(
+                                (h_pg_i.settings)().paragraph_spacing + 2,
+                            )
+                        }),
                     ))
                     .child(
                         view()
@@ -1425,6 +1627,22 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
                                 move || (h_sc_c.settings)().convert_sc,
                                 move || Some(tr("NovelConvertSc")),
                                 move |v| (h_sc_s.set_convert_sc)(v),
+                            )),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                text(move || tr("ReaderStatusBar"))
+                                    .text_xs()
+                                    .text_color(move || reader_color("reader-overlay-foreground")),
+                            )
+                            .child(reader_toggle_switch(
+                                move || (h_sb_c.show_status_bar)(),
+                                move || Some(tr("ReaderStatusBar")),
+                                move |v| (h_sb_s.set_show_status_bar)(v),
                             )),
                     ),
             ),
@@ -1473,21 +1691,17 @@ fn novel_bottom_hud(
                         ))
                         .child(
                             text(move || {
+                                let total = pages.with(Vec::len);
+                                if total == 0 {
+                                    return "0 / 0".to_owned();
+                                }
+                                let cur = page_idx.get().min(total.saturating_sub(1));
                                 if (h_ind.settings)().page_mode == NovelPageMode::Scroll {
-                                    let chs = (h_ind.chapters)();
-                                    let ci = (h_ind.chapter_index)();
-                                    format!("{} / {}", ci + 1, chs.len().max(1))
+                                    format!("{} / {total}", cur + 1)
+                                } else if columns.get() == NovelColumns::Double && cur + 1 < total {
+                                    format!("{}-{} / {total}", cur + 1, cur + 2)
                                 } else {
-                                    let total = pages.with(Vec::len);
-                                    if total == 0 {
-                                        return "0 / 0".to_owned();
-                                    }
-                                    let cur = page_idx.get();
-                                    if columns.get() == NovelColumns::Double && cur + 1 < total {
-                                        format!("{}-{} / {total}", cur + 1, cur + 2)
-                                    } else {
-                                        format!("{} / {total}", cur + 1)
-                                    }
+                                    format!("{} / {total}", cur + 1)
                                 }
                             })
                             .px_2()
