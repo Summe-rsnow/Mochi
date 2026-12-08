@@ -90,12 +90,8 @@ struct SpreadSnapshot {
     right: Option<NovelPageSlice>,
 }
 
-fn mobile_top_notch_inset() -> f32 {
-    if bento::shell::is_mobile_platform() {
-        nsh_core::element::safe_area().top.0.max(36.0)
-    } else {
-        0.0
-    }
+fn reader_safe_insets() -> bento::shell::SafeInsets {
+    bento::shell::effective_safe_insets()
 }
 
 /// Immersive novel reader screen with page-flip animations.
@@ -137,11 +133,13 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
         let blocks = effective_blocks.get();
         let s = (h_pages.settings)();
         let (vw, vh) = viewport_size.get();
-        let usable_vh = (vh - mobile_top_notch_inset()).max(200.0);
+        let insets = reader_safe_insets();
+        let usable_vw = (vw - insets.left - insets.right).max(200.0);
+        let usable_vh = (vh - insets.top - insets.bottom).max(200.0);
         let cols = effective_columns.get();
         paginate_blocks_with_margins(
             &blocks,
-            vw,
+            usable_vw,
             usable_vh,
             s.font_size as f32,
             s.line_height_pct as f32 / 100.0,
@@ -648,16 +646,17 @@ fn novel_scroll_surface(
                 .w_full()
                 .items_center()
                 .pt(move || {
-                    px(mobile_top_notch_inset() + (h_vpad_top.settings)().vertical_padding as f32)
+                    px(reader_safe_insets().top + (h_vpad_top.settings)().vertical_padding as f32)
                 })
                 .pb(move || {
+                    let insets = reader_safe_insets();
                     let base = (h_vpad_bot.settings)().vertical_padding as f32;
                     let reserve = if (h_vpad_bot.show_status_bar)() {
-                        if bento::shell::is_mobile_platform() { 42.0 } else { 28.0 }
+                        if bento::shell::is_mobile_platform() { 30.0 } else { 28.0 }
                     } else {
                         8.0
                     };
-                    px(base + reserve)
+                    px(insets.bottom + base + reserve)
                 })
                 .on_press(move || (h_hud.toggle_hud)())
                 .child(
@@ -977,27 +976,29 @@ fn render_spread_sheet(
     columns: NovelColumns,
     lightbox_src: Signal<Option<String>>,
 ) -> impl IntoElement {
-    let h_pad = host.clone();
+    let h_pad_l = host.clone();
+    let h_pad_r = host.clone();
     let h_vpad_top = host.clone();
     let h_vpad_bot = host.clone();
-    let pad = move || px((h_pad.settings)().padding as f32);
 
     view()
         .flex_1()
         .h_full()
         .pt(move || {
-            px(mobile_top_notch_inset() + (h_vpad_top.settings)().vertical_padding as f32)
+            px(reader_safe_insets().top + (h_vpad_top.settings)().vertical_padding as f32)
         })
         .pb(move || {
+            let insets = reader_safe_insets();
             let base = (h_vpad_bot.settings)().vertical_padding as f32;
             let reserve = if (h_vpad_bot.show_status_bar)() {
-                if bento::shell::is_mobile_platform() { 42.0 } else { 24.0 }
+                if bento::shell::is_mobile_platform() { 30.0 } else { 24.0 }
             } else {
                 4.0
             };
-            px(base + reserve)
+            px(insets.bottom + base + reserve)
         })
-        .px(pad)
+        .pl(move || px(reader_safe_insets().left + (h_pad_l.settings)().padding as f32))
+        .pr(move || px(reader_safe_insets().right + (h_pad_r.settings)().padding as f32))
         .items_center()
         .justify_center()
         .child(match columns {
@@ -1193,15 +1194,6 @@ fn novel_top_hud(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
             let win_not_fs = win_not_fs.clone();
             let win_ctrl = win_ctrl.clone();
 
-            let is_mobile = bento::shell::is_mobile_platform();
-            let top_notch_inset = move || {
-                if is_mobile {
-                    nsh_core::element::safe_area().top.0.max(36.0)
-                } else {
-                    0.0
-                }
-            };
-
             let bar = view()
                 .test_id("reader-hud-top")
                 .absolute()
@@ -1209,10 +1201,10 @@ fn novel_top_hud(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
                 .left_0()
                 .right_0()
                 .z_index(20)
-                .pt(move || px(top_notch_inset()))
-                .h(move || px(top_notch_inset() + title_bar().top.0.max(48.0)))
-                .pl(move || px(title_bar().left.0 + 12.0))
-                .pr(move || px(title_bar().right.0 + 12.0))
+                .pt(move || px(reader_safe_insets().top))
+                .h(move || px(reader_safe_insets().top + title_bar().top.0.max(48.0)))
+                .pl(move || px(title_bar().left.0.max(reader_safe_insets().left) + 12.0))
+                .pr(move || px(title_bar().right.0.max(reader_safe_insets().right) + 12.0))
                 .flex_row()
                 .items_center()
                 .gap_2()
@@ -1680,9 +1672,11 @@ fn novel_bottom_hud(
             let fn_next = fn_next.clone();
             view()
                 .absolute()
-                .bottom(px(14.0))
+                .bottom(move || px(reader_safe_insets().bottom + 14.0))
                 .left_0()
                 .right_0()
+                .pl(move || px(reader_safe_insets().bottom_corner_horizontal().0))
+                .pr(move || px(reader_safe_insets().bottom_corner_horizontal().1))
                 .items_center()
                 .child(
                     view()

@@ -503,11 +503,33 @@ pub fn reader_status_bar(
         view()
             .test_id("reader-status-bar")
             .absolute()
-            .bottom(if is_mobile { px(12.0) } else { px(0.0) })
+            .bottom(move || {
+                let insets = bento::shell::effective_safe_insets();
+                if is_mobile {
+                    px(insets.bottom)
+                } else {
+                    px(0.0)
+                }
+            })
             .left_0()
             .right_0()
             .h(px(24.0))
-            .px(if is_mobile { px(30.0) } else { px(12.0) })
+            .pl(move || {
+                let insets = bento::shell::effective_safe_insets();
+                if is_mobile {
+                    px(insets.bottom_corner_horizontal().0.max(28.0))
+                } else {
+                    px(12.0)
+                }
+            })
+            .pr(move || {
+                let insets = bento::shell::effective_safe_insets();
+                if is_mobile {
+                    px(insets.bottom_corner_horizontal().1.max(28.0))
+                } else {
+                    px(12.0)
+                }
+            })
             .flex_row()
             .items_center()
             .justify_between()

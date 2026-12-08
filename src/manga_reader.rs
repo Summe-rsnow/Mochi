@@ -116,12 +116,8 @@ fn fit_max_width_for_scroll(fit: FitMode, vw: f32, zoom: f32) -> Length {
     }
 }
 
-fn mobile_top_notch_inset() -> f32 {
-    if bento::shell::is_mobile_platform() {
-        nsh_core::element::safe_area().top.0.max(36.0)
-    } else {
-        0.0
-    }
+fn reader_safe_insets() -> bento::shell::SafeInsets {
+    bento::shell::effective_safe_insets()
 }
 
 fn scroll_reader_view(
@@ -917,15 +913,6 @@ fn hud_top_bar(
     let h_next = host.clone();
     let h_qs = host;
 
-    let is_mobile = bento::shell::is_mobile_platform();
-    let top_notch_inset = move || {
-        if is_mobile {
-            nsh_core::element::safe_area().top.0.max(36.0)
-        } else {
-            0.0
-        }
-    };
-
     let bar = view()
         .test_id("reader-hud-top")
         .absolute()
@@ -933,10 +920,10 @@ fn hud_top_bar(
         .left_0()
         .right_0()
         .z_index(20)
-        .pt(move || px(top_notch_inset()))
-        .h(move || px(top_notch_inset() + title_bar().top.0.max(48.0)))
-        .pl(move || px(title_bar().left.0 + 12.0))
-        .pr(move || px(title_bar().right.0 + 12.0))
+        .pt(move || px(reader_safe_insets().top))
+        .h(move || px(reader_safe_insets().top + title_bar().top.0.max(48.0)))
+        .pl(move || px(title_bar().left.0.max(reader_safe_insets().left) + 12.0))
+        .pr(move || px(title_bar().right.0.max(reader_safe_insets().right) + 12.0))
         .flex_row()
         .items_center()
         .gap_2()
@@ -1397,9 +1384,11 @@ fn hud_bottom_pill(
 
     let container = view()
         .absolute()
-        .bottom(px(20.0))
+        .bottom(move || px(reader_safe_insets().bottom + 16.0))
         .left_0()
         .right_0()
+        .pl(move || px(reader_safe_insets().bottom_corner_horizontal().0))
+        .pr(move || px(reader_safe_insets().bottom_corner_horizontal().1))
         .items_center()
         .z_index(20)
         .pointer_events(PointerEvents::BoxNone);
@@ -1585,8 +1574,9 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
         .overflow_hidden()
         .bg(move || reader_color("reader-canvas"))
         .on_layout(move |bounds: &Bounds<Points>| {
-            let w = bounds.size.width.0.max(200.0);
-            let h = (bounds.size.height.0 - mobile_top_notch_inset()).max(200.0);
+            let insets = reader_safe_insets();
+            let w = (bounds.size.width.0 - insets.left - insets.right).max(200.0);
+            let h = (bounds.size.height.0 - insets.top - insets.bottom).max(200.0);
             let cur = viewport.get_untracked();
             if (cur.0 - w).abs() > 0.5 || (cur.1 - h).abs() > 0.5 {
                 viewport.set((w, h));
@@ -1630,7 +1620,10 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                 .flex_1()
                 .w_full()
                 .min_h(px(0.0))
-                .pt(move || px(mobile_top_notch_inset()))
+                .pt(move || px(reader_safe_insets().top))
+                .pb(move || px(reader_safe_insets().bottom))
+                .pl(move || px(reader_safe_insets().left))
+                .pr(move || px(reader_safe_insets().right))
                 .child(
                     when(
                         move || (h_load.loading)(),
