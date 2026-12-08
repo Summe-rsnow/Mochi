@@ -452,6 +452,8 @@ pub fn reader_window_controls(win: WindowRef) -> impl IntoElement {
     )
 }
 
+const BOLT_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>"#;
+
 /// Slim bottom status bar displayed when the reader HUD is hidden.
 ///
 /// Shows chapter/page progress on the left and local wall-clock time plus
@@ -494,6 +496,10 @@ pub fn reader_status_bar(
         let lt = left_text.clone();
         let tc1 = text_color.clone();
         let tc2 = text_color.clone();
+        let tc_border = text_color.clone();
+        let tc_fill = text_color.clone();
+        let tc_cap = text_color.clone();
+        let tc_pct = text_color.clone();
         view()
             .test_id("reader-status-bar")
             .absolute()
@@ -518,18 +524,108 @@ pub fn reader_status_bar(
                     .text_color(move || tc1()),
             )
             .child(
-                text(move || {
-                    let s = status.get();
-                    match s.battery {
-                        Some(b) if b.charging => format!("{}  ⚡{}%", s.time_hhmm, b.percent),
-                        Some(b) => format!("{}  {}%", s.time_hhmm, b.percent),
-                        None => s.time_hhmm,
-                    }
-                })
-                .flex_shrink_0()
-                .text_xs()
-                .tabular_nums()
-                .text_color(move || tc2()),
+                view()
+                    .flex_shrink_0()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text(move || status.get().time_hhmm)
+                            .text_xs()
+                            .tabular_nums()
+                            .text_color(move || tc2()),
+                    )
+                    .child(when(
+                        move || status.get().battery.is_some(),
+                        move || {
+                            let tc_b = tc_border.clone();
+                            let tc_f = tc_fill.clone();
+                            let tc_c = tc_cap.clone();
+                            let tc_p = tc_pct.clone();
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    // Drawn vector battery icon (shell + proportional fill + terminal cap)
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .child(
+                                            view()
+                                                .w(px(20.0))
+                                                .h(px(10.0))
+                                                .rounded(px(2.5))
+                                                .border_1()
+                                                .border_color(move || tc_b())
+                                                .p(px(1.5))
+                                                .flex_row()
+                                                .items_center()
+                                                .child(
+                                                    view()
+                                                        .h_full()
+                                                        .rounded(px(1.0))
+                                                        .w(move || {
+                                                            let pct = status
+                                                                .get()
+                                                                .battery
+                                                                .map(|b| b.percent)
+                                                                .unwrap_or(0)
+                                                                .min(100)
+                                                                as f32;
+                                                            let inner = 15.0 * pct / 100.0;
+                                                            px(if pct > 0.0 {
+                                                                inner.max(1.5)
+                                                            } else {
+                                                                0.0
+                                                            })
+                                                        })
+                                                        .bg(move || match status.get().battery {
+                                                            Some(b) if b.charging => {
+                                                                reader_color("success")
+                                                            }
+                                                            Some(b) if b.percent <= 15 => {
+                                                                theme().destructive
+                                                            }
+                                                            _ => tc_f(),
+                                                        }),
+                                                ),
+                                        )
+                                        .child(
+                                            view()
+                                                .w(px(1.5))
+                                                .h(px(4.5))
+                                                .rounded_r(px(1.0))
+                                                .bg(move || tc_c()),
+                                        ),
+                                )
+                                .child(when(
+                                    move || {
+                                        status
+                                            .get()
+                                            .battery
+                                            .is_some_and(|b| b.charging)
+                                    },
+                                    move || {
+                                        reader_svg_icon(BOLT_ICON, 11.0, move || {
+                                            reader_color("success")
+                                        })
+                                    },
+                                ))
+                                .child(
+                                    text(move || {
+                                        status
+                                            .get()
+                                            .battery
+                                            .map(|b| format!("{}%", b.percent))
+                                            .unwrap_or_default()
+                                    })
+                                    .text_xs()
+                                    .tabular_nums()
+                                    .text_color(move || tc_p()),
+                                )
+                        },
+                    )),
             )
     })
 }

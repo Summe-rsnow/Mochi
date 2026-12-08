@@ -90,6 +90,14 @@ struct SpreadSnapshot {
     right: Option<NovelPageSlice>,
 }
 
+fn mobile_top_notch_inset() -> f32 {
+    if bento::shell::is_mobile_platform() {
+        nsh_core::element::safe_area().top.0.max(36.0)
+    } else {
+        0.0
+    }
+}
+
 /// Immersive novel reader screen with page-flip animations.
 pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
     let viewport_size = signal((960.0_f32, 680.0_f32));
@@ -129,11 +137,12 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
         let blocks = effective_blocks.get();
         let s = (h_pages.settings)();
         let (vw, vh) = viewport_size.get();
+        let usable_vh = (vh - mobile_top_notch_inset()).max(200.0);
         let cols = effective_columns.get();
         paginate_blocks_with_margins(
             &blocks,
             vw,
-            vh,
+            usable_vh,
             s.font_size as f32,
             s.line_height_pct as f32 / 100.0,
             s.paragraph_spacing as f32,
@@ -638,7 +647,9 @@ fn novel_scroll_surface(
             view()
                 .w_full()
                 .items_center()
-                .pt(move || px((h_vpad_top.settings)().vertical_padding as f32))
+                .pt(move || {
+                    px(mobile_top_notch_inset() + (h_vpad_top.settings)().vertical_padding as f32)
+                })
                 .pb(move || {
                     let base = (h_vpad_bot.settings)().vertical_padding as f32;
                     let reserve = if (h_vpad_bot.show_status_bar)() {
@@ -974,7 +985,9 @@ fn render_spread_sheet(
     view()
         .flex_1()
         .h_full()
-        .pt(move || px((h_vpad_top.settings)().vertical_padding as f32))
+        .pt(move || {
+            px(mobile_top_notch_inset() + (h_vpad_top.settings)().vertical_padding as f32)
+        })
         .pb(move || {
             let base = (h_vpad_bot.settings)().vertical_padding as f32;
             let reserve = if (h_vpad_bot.show_status_bar)() {

@@ -116,6 +116,14 @@ fn fit_max_width_for_scroll(fit: FitMode, vw: f32, zoom: f32) -> Length {
     }
 }
 
+fn mobile_top_notch_inset() -> f32 {
+    if bento::shell::is_mobile_platform() {
+        nsh_core::element::safe_area().top.0.max(36.0)
+    } else {
+        0.0
+    }
+}
+
 fn scroll_reader_view(
     host: MangaReaderHost,
     viewport: Signal<(f32, f32)>,
@@ -139,16 +147,12 @@ fn scroll_reader_view(
     let image_count_memo = computed(move || h_count.image_count());
     let last_viewable_at: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
     let last_viewable_scroll = last_viewable_at.clone();
-    let long_press_saved: Rc<Cell<bool>> = Rc::new(Cell::new(false));
 
     virtual_list(
         move || image_count_memo.get(),
         move |at| {
             let h_loaded = h_item.clone();
             let h_hud = h_item.clone();
-            let h_save = h_item.save_image.clone();
-            let lp_press = Rc::clone(&long_press_saved);
-            let lp_save = Rc::clone(&long_press_saved);
             let h_img = h_item.clone();
             let h_fit1 = h_item.clone();
             let h_fit2 = h_item.clone();
@@ -162,18 +166,7 @@ fn scroll_reader_view(
                 .items_center()
                 .justify_center()
                 .py_1()
-                .on_press(move || {
-                    if lp_press.replace(false) {
-                        return;
-                    }
-                    (h_hud.toggle_hud)();
-                })
-                .on_long_press(move || {
-                    if let Some(cb) = &h_save {
-                        lp_save.set(true);
-                        cb(at.index());
-                    }
-                })
+                .on_press(move || (h_hud.toggle_hud)())
                 .child(
                     view()
                         .relative()
@@ -301,15 +294,8 @@ fn single_page_view(
     let h_img = host.clone();
     let h_fit1 = host.clone();
     let h_fit2 = host.clone();
-    let h_fit3 = host.clone();
-    let h_save = host.save_image;
-    let idx_save = index_fn.clone();
+    let h_fit3 = host;
     image(move || h_img.page_image_src_or_request(index_fn()))
-        .on_long_press(move || {
-            if let Some(cb) = &h_save {
-                cb(untracked(&idx_save));
-            }
-        })
         .object_fit(move || match (h_fit1.fit_mode)() {
             FitMode::Actual => ResizeMode::Center,
             _ => ResizeMode::Contain,
@@ -343,15 +329,8 @@ fn spread_slot_view(
                 let h_fit1 = host.clone();
                 let h_fit2 = host.clone();
                 let h_fit3 = host.clone();
-                let h_save = host.save_image.clone();
                 let idx_img = index_fn.clone();
-                let idx_save = index_fn.clone();
                 image(move || h_img.page_image_src_or_request(idx_img()))
-                    .on_long_press(move || {
-                        if let Some(cb) = &h_save {
-                            cb(untracked(&idx_save));
-                        }
-                    })
                     .object_fit(move || match (h_fit1.fit_mode)() {
                         FitMode::Actual => ResizeMode::Center,
                         _ => ResizeMode::Contain,
@@ -421,8 +400,6 @@ fn pageflip_reader_view(
     let sl_touch_term = Rc::clone(&swipe_last);
     let dm_touch_term = Rc::clone(&drag_moved);
     let h_touch_end = host.clone();
-    let h_long_save = host.clone();
-    let dm_long_save = Rc::clone(&drag_moved);
 
     let h_dbl = host.clone();
     let h_spread = host.clone();
@@ -655,12 +632,6 @@ fn pageflip_reader_view(
                         .on_press(move || {
                             if !dm_center.replace(false) {
                                 (h_hud.toggle_hud)();
-                            }
-                        })
-                        .on_long_press(move || {
-                            dm_long_save.set(true);
-                            if let Some(cb) = &h_long_save.save_image {
-                                cb(untracked(|| (h_long_save.page)()));
                             }
                         }),
                 )
@@ -1615,7 +1586,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
         .bg(move || reader_color("reader-canvas"))
         .on_layout(move |bounds: &Bounds<Points>| {
             let w = bounds.size.width.0.max(200.0);
-            let h = bounds.size.height.0.max(200.0);
+            let h = (bounds.size.height.0 - mobile_top_notch_inset()).max(200.0);
             let cur = viewport.get_untracked();
             if (cur.0 - w).abs() > 0.5 || (cur.1 - h).abs() > 0.5 {
                 viewport.set((w, h));
@@ -1655,80 +1626,89 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
             }
         })
         .child(
-            when(
-                move || (h_load.loading)(),
-                move || {
-                    let hh = h_load_hud.clone();
-                    view()
-                        .flex_1()
-                        .items_center()
-                        .justify_center()
-                        .gap_2()
-                        .on_press(move || (hh.toggle_hud)())
-                        .child(
+            view()
+                .flex_1()
+                .w_full()
+                .min_h(px(0.0))
+                .pt(move || px(mobile_top_notch_inset()))
+                .child(
+                    when(
+                        move || (h_load.loading)(),
+                        move || {
+                            let hh = h_load_hud.clone();
                             view()
-                                .size(px(28.0))
+                                .flex_1()
                                 .items_center()
                                 .justify_center()
-                                .style_when(|| !reduce_motion(), |s| s.animate_spin())
-                                .child(reader_svg_icon(icons::REFRESH, 22.0, move || {
-                                    reader_color("reader-overlay-muted")
-                                })),
-                        )
-                        .child(
-                            text(move || tr("ReaderLoading"))
-                                .text_xs()
-                                .text_color(move || reader_color("reader-overlay-muted")),
-                        )
-                },
-            )
-            .otherwise(move || {
-                let h_empty_chk = h_body.clone();
-                let h_empty_hud = h_body.clone();
-                let h_mode = h_body.clone();
-                let list_ref = list_for_scroll.clone();
-                when(
-                    move || h_empty_chk.image_count() == 0,
-                    move || {
-                        let hh = h_empty_hud.clone();
-                        view()
-                            .flex_1()
-                            .items_center()
-                            .justify_center()
-                            .gap_3()
-                            .on_press(move || (hh.toggle_hud)())
-                            .child(reader_svg_icon(icons::IMAGE, 32.0, move || {
-                                reader_color("reader-overlay-muted")
-                            }))
-                            .child(
-                                text(move || tr("ReaderNoImages"))
-                                    .text_sm()
-                                    .text_color(move || {
-                                        reader_color("reader-overlay-foreground")
-                                    }),
-                            )
-                    },
-                )
-                .otherwise(move || {
-                    let h_sc = h_mode.clone();
-                    let h_pf = h_mode.clone();
-                    let h_is_sc = h_mode.clone();
-                    let list_ref = list_ref.clone();
-                    when(
-                        move || h_is_sc.is_scroll(),
-                        move || {
-                            scroll_reader_view(
-                                h_sc.clone(),
-                                viewport,
-                                zoom,
-                                list_ref.clone(),
-                                scroll_offset_y,
-                            )
+                                .gap_2()
+                                .on_press(move || (hh.toggle_hud)())
+                                .child(
+                                    view()
+                                        .size(px(28.0))
+                                        .items_center()
+                                        .justify_center()
+                                        .style_when(|| !reduce_motion(), |s| s.animate_spin())
+                                        .child(reader_svg_icon(icons::REFRESH, 22.0, move || {
+                                            reader_color("reader-overlay-muted")
+                                        })),
+                                )
+                                .child(
+                                    text(move || tr("ReaderLoading"))
+                                        .text_xs()
+                                        .text_color(move || reader_color("reader-overlay-muted")),
+                                )
                         },
                     )
-                    .otherwise(move || pageflip_reader_view(h_pf.clone(), viewport, zoom, pan))
-                })
-            }),
+                    .otherwise(move || {
+                        let h_empty_chk = h_body.clone();
+                        let h_empty_hud = h_body.clone();
+                        let h_mode = h_body.clone();
+                        let list_ref = list_for_scroll.clone();
+                        when(
+                            move || h_empty_chk.image_count() == 0,
+                            move || {
+                                let hh = h_empty_hud.clone();
+                                view()
+                                    .flex_1()
+                                    .items_center()
+                                    .justify_center()
+                                    .gap_3()
+                                    .on_press(move || (hh.toggle_hud)())
+                                    .child(reader_svg_icon(icons::IMAGE, 32.0, move || {
+                                        reader_color("reader-overlay-muted")
+                                    }))
+                                    .child(
+                                        text(move || tr("ReaderNoImages"))
+                                            .text_sm()
+                                            .text_color(move || {
+                                                reader_color("reader-overlay-foreground")
+                                            }),
+                                    )
+                            },
+                        )
+                        .otherwise(move || {
+                            let h_sc = h_mode.clone();
+                            let h_pf = h_mode.clone();
+                            let h_is_sc = h_mode.clone();
+                            let list_ref = list_ref.clone();
+                            when(
+                                move || h_is_sc.is_scroll(),
+                                move || {
+                                    scroll_reader_view(
+                                        h_sc.clone(),
+                                        viewport,
+                                        zoom,
+                                        list_ref.clone(),
+                                        scroll_offset_y,
+                                    )
+                                },
+                            )
+                            .otherwise(move || {
+                                pageflip_reader_view(h_pf.clone(), viewport, zoom, pan)
+                            })
+                        })
+                    }),
+                ),
         )
         .child(when(
             move || (h_top_vis.hud_visible)(),
