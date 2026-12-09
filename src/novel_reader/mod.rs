@@ -124,6 +124,10 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
     let prev_over_snap = signal(Option::<SpreadSnapshot>::None);
     let anim_seq = signal(0u64);
 
+    let h_chs_memo = host.clone();
+    let chapters_memo = computed(move || (h_chs_memo.chapters)());
+    let chapter_count_memo = computed(move || chapters_memo.with(Vec::len));
+
     let h_blocks = host.clone();
     let effective_blocks = computed(move || {
         let raw = (h_blocks.blocks)();
@@ -580,7 +584,7 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
                 })
             }),
         )
-        .child(novel_top_hud(win, h_top))
+        .child(novel_top_hud(win, h_top, chapters_memo, chapter_count_memo))
         .child(novel_bottom_hud(
             h_bottom.clone(),
             pages,
@@ -597,9 +601,10 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
                 Rc::new(move || (h_sb_act.is_active)()),
                 Rc::new(move || (h_sb_vis.show_status_bar)() && !(h_sb_vis.hud_visible)()),
                 Rc::new(move || {
-                    let chs = (h_sb_txt.chapters)();
                     let ci = (h_sb_txt.chapter_index)();
-                    let ch_name = chs.get(ci).map(|c| c.name.as_str()).unwrap_or("");
+                    let ch_name = chapters_memo.with(|chs| {
+                        chs.get(ci).map(|c| c.name.clone()).unwrap_or_default()
+                    });
                     let total = pages.with(Vec::len);
                     let cur = if total == 0 {
                         0

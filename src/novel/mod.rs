@@ -421,4 +421,59 @@ mod tests {
         let idx = find_page_for_offset(&pages, 800);
         assert_eq!(idx, pages.len() - 1);
     }
+
+    #[test]
+    fn double_column_pagination_and_offset_lookup_behave_deterministically() {
+        let para = "这是双栏排版与字偏移定位测试段落。".repeat(35);
+        let blocks = vec![
+            NovelBlock::Heading {
+                text: "第二章 双栏".into(),
+                char_offset: 0,
+            },
+            NovelBlock::Paragraph {
+                text: para.clone(),
+                char_offset: 10,
+            },
+            NovelBlock::Paragraph {
+                text: para,
+                char_offset: 700,
+            },
+            NovelBlock::Illustration {
+                src: "book.epub::OEBPS/img/02.jpg".into(),
+                char_offset: 1400,
+            },
+        ];
+
+        let single = paginate_blocks(&blocks, 1080.0, 620.0, 19.0, 1.8, 12.0, 24.0, NovelColumns::Single);
+        let double = paginate_blocks(&blocks, 1080.0, 620.0, 19.0, 1.8, 12.0, 24.0, NovelColumns::Double);
+        assert!(
+            double.len() > single.len(),
+            "narrower double columns ({}) should produce more page slices than single column ({})",
+            double.len(),
+            single.len()
+        );
+
+        // Spread alignment snaps odd indices down to even spread starts and clamps safely.
+        assert_eq!(align_page_for_columns(0, NovelColumns::Double, 0), 0);
+        assert_eq!(align_page_for_columns(0, NovelColumns::Double, double.len()), 0);
+        assert_eq!(align_page_for_columns(1, NovelColumns::Double, double.len()), 0);
+        assert_eq!(align_page_for_columns(3, NovelColumns::Double, 5), 2);
+        assert_eq!(align_page_for_columns(99, NovelColumns::Double, 5), 4);
+        assert_eq!(align_page_for_columns(99, NovelColumns::Double, 4), 2);
+        assert_eq!(align_page_for_columns(99, NovelColumns::Single, 4), 3);
+
+        // find_page_for_offset edge cases: empty, before start, exact match, midpoint, usize::MAX.
+        assert_eq!(find_page_for_offset(&[], 500), 0);
+        assert_eq!(find_page_for_offset(&double, 0), 0);
+        let mid_slice = &double[double.len() / 2];
+        assert_eq!(find_page_for_offset(&double, mid_slice.start_char_offset), double.len() / 2);
+        if double.len() >= 3 {
+            let p1 = double[1].start_char_offset;
+            let p2 = double[2].start_char_offset;
+            if p2 > p1 + 1 {
+                assert_eq!(find_page_for_offset(&double, p1 + 1), 1);
+            }
+        }
+        assert_eq!(find_page_for_offset(&double, usize::MAX), double.len() - 1);
+    }
 }

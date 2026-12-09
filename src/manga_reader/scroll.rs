@@ -20,6 +20,8 @@ use super::{
 #[allow(clippy::too_many_arguments)]
 pub(super) fn scroll_reader_view(
     host: MangaReaderHost,
+    images_memo: Memo<Vec<String>>,
+    image_count_memo: Memo<usize>,
     viewport: Signal<(f32, f32)>,
     zoom: Signal<f32>,
     scroll_list_ref: ElementRef,
@@ -31,7 +33,7 @@ pub(super) fn scroll_reader_view(
     wheel_overscroll_ready: Signal<bool>,
 ) -> impl IntoElement {
     let (initial_idx, initial_cnt) = untracked(|| {
-        let cnt = host.image_count();
+        let cnt = image_count_memo.get_untracked();
         if cnt == 0 {
             (0, 0)
         } else {
@@ -39,14 +41,13 @@ pub(super) fn scroll_reader_view(
         }
     });
     let mounted_at = Instant::now();
+    let initial_settled = Rc::new(Cell::new(initial_idx == 0));
     scroll_offset_y.replace(0.0);
     at_top.set(initial_idx == 0);
     at_bottom.set(initial_cnt > 0 && initial_idx + 1 >= initial_cnt);
     raw_pull_y.set(0.0);
 
-    let h_count = host.clone();
     let h_item = host.clone();
-    let h_keys = host.clone();
     let h_view = host.clone();
     let h_scroll = host.clone();
     let h_hd_has = host.clone();
@@ -56,7 +57,6 @@ pub(super) fn scroll_reader_view(
     let h_pan_en = host.clone();
     let h_pan_next = host;
 
-    let image_count_memo = computed(move || h_count.image_count());
     let last_viewable_at: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
     let last_viewable_scroll = last_viewable_at.clone();
     let at_top_scroll = Rc::clone(&at_top);
@@ -329,7 +329,7 @@ pub(super) fn scroll_reader_view(
                 )
         },
     )
-    .keys(move || (h_keys.images)())
+    .keys(move || images_memo.get())
     .estimated_item_size(px(720.0))
     .initial_scroll_index(initial_idx)
     .header(header_el)
@@ -340,18 +340,30 @@ pub(super) fn scroll_reader_view(
     })
     .on_viewable_items_change(move |items: &ViewableItems| {
         if let Some((first, last)) = items.viewable {
-            // Guard initial mount measurement right after switching chapters so page 1 or last page isn't clobbered
-            if mounted_at.elapsed() < Duration::from_millis(180)
-                && scroll_offset_y.get() <= 2.0
-                && ((initial_idx == 0 && first > 0) || (initial_idx > 0 && first == 0))
-            {
-                return;
+            // Guard initial mount measurement right after switching chapters so page 1,
+            // resume offset, or last page isn't clobbered before VirtualList settles.
+            if mounted_at.elapsed() < Duration::from_millis(180) {
+                if initial_idx == 0 {
+                    if scroll_offset_y.get() <= 2.0 && first > 0 {
+                        return;
+                    }
+                } else if !initial_settled.get() {
+                    if (first..=last).contains(&initial_idx) {
+                        initial_settled.set(true);
+                    } else {
+                        return;
+                    }
+                }
+            } else if !initial_settled.get() {
+                initial_settled.set(true);
             }
             last_viewable_at.set(Some(Instant::now()));
             (h_view.set_page)(first);
-            untracked(|| {
-                let imgs = (h_view.images)();
-                let end = (last + 4).min(imgs.len().saturating_sub(1));
+            images_memo.with_untracked(|imgs| {
+                if imgs.is_empty() {
+                    return;
+                }
+                let end = (last + 4).min(imgs.len() - 1);
                 for path in imgs.iter().take(end + 1).skip(first) {
                     (h_view.request_image)(path);
                 }
@@ -392,9 +404,11 @@ pub(super) fn scroll_reader_view(
             && untracked(|| (h_scroll.page)()) != target
         {
             (h_scroll.set_page)(target);
-            untracked(|| {
-                let imgs = (h_scroll.images)();
-                let end = (target + 4).min(imgs.len().saturating_sub(1));
+            images_memo.with_untracked(|imgs| {
+                if imgs.is_empty() {
+                    return;
+                }
+                let end = (target + 4).min(imgs.len() - 1);
                 for path in imgs.iter().take(end + 1).skip(target) {
                     (h_scroll.request_image)(path);
                 }

@@ -1,10 +1,12 @@
 //! Bounded LRU image cache, MIME detection, dimension parsing, and data-URI helpers.
 
 use std::collections::{HashMap, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use base64::Engine;
-use nsh_core::element::ImageSrc;
+use bento::sanitize_filename_segment;
+use nsh_core::element::{pick_save_path, ImageSrc};
+use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::geometry::{px, size};
 
 /// Maximum allowed single image payload (50 MiB).
@@ -28,10 +30,16 @@ impl CachedImage {
     }
 }
 
+struct CacheEntry {
+    image: CachedImage,
+    stamp: u64,
+}
+
 /// Bounded LRU cache evicting oldest entries when exceeding entry count or byte budget.
 pub struct ImageLruCache {
-    entries: HashMap<String, CachedImage>,
-    order: VecDeque<String>,
+    entries: HashMap<String, CacheEntry>,
+    order: VecDeque<(String, u64)>,
+    next_stamp: u64,
     total_bytes: usize,
     max_entries: usize,
     max_bytes: usize,
@@ -43,37 +51,51 @@ impl ImageLruCache {
         Self {
             entries: HashMap::new(),
             order: VecDeque::new(),
+            next_stamp: 0,
             total_bytes: 0,
             max_entries,
             max_bytes,
         }
     }
 
-    /// Looks up `key`, promoting it to most-recently-used if present.
+    /// Looks up `key`, promoting it to most-recently-used if present in O(1) amortized time.
     pub fn get(&mut self, key: &str) -> Option<CachedImage> {
-        let val = self.entries.get(key)?.clone();
-        self.touch(key);
+        let stamp = self.bump_stamp();
+        let entry = self.entries.get_mut(key)?;
+        entry.stamp = stamp;
+        let val = entry.image.clone();
+        self.order.push_back((key.to_owned(), stamp));
+        self.maybe_compact();
         Some(val)
     }
 
     /// Inserts or replaces `key` and evicts oldest entries if over budget.
     pub fn insert(&mut self, key: String, value: CachedImage) {
         let new_len = value.data_url.len();
-        if new_len > self.max_bytes {
+        if self.max_entries == 0 || new_len > self.max_bytes {
             return;
         }
-        if let Some(old) = self.entries.insert(key.clone(), value) {
-            self.total_bytes = self.total_bytes.saturating_sub(old.data_url.len());
+        let stamp = self.bump_stamp();
+        if let Some(old) = self.entries.insert(
+            key.clone(),
+            CacheEntry {
+                image: value,
+                stamp,
+            },
+        ) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.image.data_url.len());
         }
         self.total_bytes += new_len;
-        self.touch(&key);
+        self.order.push_back((key, stamp));
         self.evict();
+        self.maybe_compact();
     }
 
     /// Removes all cached entries.
     pub fn clear(&mut self) {
         self.entries.clear();
         self.order.clear();
+        self.next_stamp = 0;
         self.total_bytes = 0;
     }
 
@@ -87,20 +109,38 @@ impl ImageLruCache {
         self.entries.is_empty()
     }
 
-    fn touch(&mut self, key: &str) {
-        if let Some(pos) = self.order.iter().position(|k| k == key) {
-            self.order.remove(pos);
+    fn bump_stamp(&mut self) -> u64 {
+        self.next_stamp = self.next_stamp.wrapping_add(1);
+        self.next_stamp
+    }
+
+    fn maybe_compact(&mut self) {
+        let threshold = self.entries.len().saturating_mul(4).max(64);
+        if self.order.len() > threshold {
+            let mut active: Vec<(u64, String)> = self
+                .entries
+                .iter()
+                .map(|(k, e)| (e.stamp, k.clone()))
+                .collect();
+            active.sort_unstable_by_key(|(stamp, _)| *stamp);
+            self.order = active.into_iter().map(|(s, k)| (k, s)).collect();
         }
-        self.order.push_back(key.to_owned());
     }
 
     fn evict(&mut self) {
         while self.entries.len() > self.max_entries || self.total_bytes > self.max_bytes {
-            let Some(oldest) = self.order.pop_front() else {
+            let Some((oldest, stamp)) = self.order.pop_front() else {
                 break;
             };
+            let is_live = self
+                .entries
+                .get(&oldest)
+                .is_some_and(|e| e.stamp == stamp);
+            if !is_live {
+                continue;
+            }
             if let Some(removed) = self.entries.remove(&oldest) {
-                self.total_bytes = self.total_bytes.saturating_sub(removed.data_url.len());
+                self.total_bytes = self.total_bytes.saturating_sub(removed.image.data_url.len());
             }
         }
     }
@@ -179,6 +219,76 @@ pub fn cached_image_from_bytes(data: &[u8]) -> CachedImage {
     }
 }
 
+/// Outcome of a desktop save-page dialog operation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SavePageOutcome {
+    Saved(PathBuf),
+    Cancelled,
+}
+
+/// Errors returned while saving a reader page image.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SavePageError {
+    DialogFailed(String),
+    WriteFailed(String),
+}
+
+/// Builds a sanitized `<series>_<chapter>_p<001>.<ext>` filename for saving a comic page.
+pub fn suggested_page_filename(
+    series_name: &str,
+    chapter_name: &str,
+    page_idx: usize,
+    bytes: &[u8],
+) -> String {
+    let ext = ext_from_bytes(bytes);
+    let safe_series = sanitize_filename_segment(series_name);
+    let safe_ch = sanitize_filename_segment(chapter_name);
+    format!("{safe_series}_{safe_ch}_p{:03}.{ext}", page_idx + 1)
+}
+
+/// Prompts the user with a native Save dialog and writes `bytes` to the chosen path.
+pub async fn save_page_bytes_dialog(
+    series_name: &str,
+    chapter_name: &str,
+    page_idx: usize,
+    bytes: &[u8],
+) -> Result<SavePageOutcome, SavePageError> {
+    let ext = ext_from_bytes(bytes);
+    let filename = suggested_page_filename(series_name, chapter_name, page_idx, bytes);
+    let dialog = SaveDialog::new()
+        .file_name(&filename)
+        .filter(FileFilter::new("Image", [ext, "jpg", "png", "webp"]));
+    match pick_save_path(dialog).await {
+        Ok(Some(dest)) => std::fs::write(&dest, bytes)
+            .map(|()| SavePageOutcome::Saved(dest))
+            .map_err(|e| SavePageError::WriteFailed(e.to_string())),
+        Ok(None) => Ok(SavePageOutcome::Cancelled),
+        Err(e) => Err(SavePageError::DialogFailed(e)),
+    }
+}
+
+/// Writes `bytes` as `filename` into the first writable directory in `dirs` (for mobile saves).
+pub fn save_page_bytes_to_dirs(
+    filename: &str,
+    bytes: &[u8],
+    dirs: &[PathBuf],
+) -> Result<PathBuf, String> {
+    let mut last_err = String::from("no writable output directory");
+    for dir in dirs {
+        match std::fs::create_dir_all(dir) {
+            Ok(()) => {
+                let dest = dir.join(filename);
+                match std::fs::write(&dest, bytes) {
+                    Ok(()) => return Ok(dest),
+                    Err(e) => last_err = e.to_string(),
+                }
+            }
+            Err(e) => last_err = e.to_string(),
+        }
+    }
+    Err(last_err)
+}
+
 /// Strips Windows extended-length `\\?\` drive prefixes for NSH file image paths.
 pub fn clean_canonical_path(path: &Path) -> String {
     let raw = path.to_string_lossy();
@@ -226,5 +336,64 @@ mod tests {
         assert_eq!(cache.len(), 16);
         assert!(cache.get("k0").is_none());
         assert!(cache.get("k23").is_some());
+    }
+
+    #[test]
+    fn lru_cache_touch_byte_budget_replace_and_compaction() {
+        let item = |payload: &str| CachedImage {
+            data_url: payload.to_owned(),
+            width: 10.0,
+            height: 20.0,
+        };
+
+        // Zero entry capacity refuses inserts.
+        let mut zero = ImageLruCache::new(0, 1024);
+        zero.insert("a".into(), item("1234"));
+        assert!(zero.is_empty());
+
+        // Single entry larger than byte budget is skipped without evicting existing items.
+        let mut cache = ImageLruCache::new(3, 12);
+        cache.insert("a".into(), item("aaaa")); // 4 bytes
+        cache.insert("b".into(), item("bbbb")); // 4 bytes (total 8)
+        cache.insert("huge".into(), item("1234567890123")); // 13 bytes > max_bytes
+        assert_eq!(cache.len(), 2);
+        assert!(cache.get("a").is_some()); // "a" touched -> "b" is now LRU
+
+        // Inserting "c" (4 bytes) exceeds 12-byte budget only when "d" pushes over 12.
+        cache.insert("c".into(), item("cccc")); // 12 bytes total: b, a, c
+        assert_eq!(cache.len(), 3);
+        cache.insert("d".into(), item("dddd")); // must evict "b" (oldest), keeping "a" & "c"
+        assert_eq!(cache.len(), 3);
+        assert!(cache.get("b").is_none());
+        assert!(cache.get("a").is_some());
+        assert!(cache.get("c").is_some());
+        assert!(cache.get("d").is_some());
+
+        // Replacing an existing key updates byte budget accurately and promotes to MRU.
+        cache.insert("a".into(), item("aaaaaaaa")); // 8 bytes -> total 8+4+4=16 -> evicts "c" then "d"? Wait: c=4, d=4 -> evicting c leaves 12 (d=4, a=8)
+        assert_eq!(cache.len(), 2);
+        assert!(cache.get("c").is_none());
+        assert!(cache.get("d").is_some());
+        assert!(cache.get("a").is_some());
+
+        // Repeated touches trigger queue compaction cleanly while preserving LRU order.
+        for _ in 0..80 {
+            assert!(cache.get("d").is_some());
+        }
+        cache.insert("e".into(), item("eeee")); // 4 bytes + d(4) + a(8) -> evicts "a" (LRU), keeps "d"
+        assert!(cache.get("a").is_none());
+        assert!(cache.get("d").is_some());
+        assert!(cache.get("e").is_some());
+
+        cache.clear();
+        assert!(cache.is_empty());
+        assert_eq!(cache.len(), 0);
+    }
+
+    #[test]
+    fn suggested_page_filename_sanitizes_and_detects_extension() {
+        let png = b"\x89PNG\r\n\x1a\nxxxx";
+        let name = suggested_page_filename("My:Series?", "Ch.1 / Intro", 4, png);
+        assert_eq!(name, "My_Series__Ch.1 _ Intro_p005.png");
     }
 }

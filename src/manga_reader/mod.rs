@@ -74,10 +74,6 @@ pub struct MangaReaderHost {
 }
 
 impl MangaReaderHost {
-    pub(super) fn image_count(&self) -> usize {
-        (self.images)().len()
-    }
-
     pub(super) fn is_scroll(&self) -> bool {
         (self.mode)() == ReadingMode::Scroll
     }
@@ -158,6 +154,12 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
     let wheel_overscroll_ready = signal(false);
     let last_wheel_turn: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
 
+    let h_imgs_memo = host.clone();
+    let images_memo = computed(move || (h_imgs_memo.images)());
+    let image_count_memo = computed(move || images_memo.with(Vec::len));
+    let h_chs_memo = host.clone();
+    let chapter_count_memo = computed(move || (h_chs_memo.chapters)().len());
+
     // Reset scroll/overscroll state whenever chapter changes
     let h_reset_ch = host.clone();
     let at_top_reset = Rc::clone(&at_top);
@@ -168,7 +170,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
         let _ = (h_reset_ch.chapter_index)();
         scroll_offset_y.replace(0.0);
         let start_page = untracked(|| (h_reset_ch.page)());
-        let total = untracked(|| h_reset_ch.image_count());
+        let total = image_count_memo.get_untracked();
         at_top_reset.set(start_page == 0);
         at_bot_reset.set(total > 0 && start_page + 1 >= total);
         wheel_os_reset.set(0.0);
@@ -541,7 +543,6 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                         },
                     )
                     .otherwise(move || {
-                        let h_empty_chk = h_body.clone();
                         let h_empty_hud = h_body.clone();
                         let h_mode = h_body.clone();
                         let list_ref = list_for_scroll.clone();
@@ -549,7 +550,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                         let at_bot_outer = Rc::clone(&at_bottom_scroll);
                         let pull_outer = pull_scroll.clone();
                         when(
-                            move || h_empty_chk.image_count() == 0,
+                            move || image_count_memo.get() == 0,
                             move || {
                                 let hh = h_empty_hud.clone();
                                 view()
@@ -598,6 +599,8 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                                             .h_full()
                                             .child(scroll_reader_view(
                                                 h_sc_inner.clone(),
+                                                images_memo,
+                                                image_count_memo,
                                                 viewport,
                                                 zoom,
                                                 list_inner.clone(),
@@ -613,7 +616,13 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                                 },
                             )
                             .otherwise(move || {
-                                pageflip_reader_view(h_pf.clone(), viewport, zoom, pan)
+                                pageflip_reader_view(
+                                    h_pf.clone(),
+                                    image_count_memo,
+                                    viewport,
+                                    zoom,
+                                    pan,
+                                )
                             })
                         })
                     }),
@@ -621,13 +630,14 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
         )
         .child(when(
             move || (h_top_vis.hud_visible)(),
-            move || hud_top_bar(win.clone(), h_top.clone(), zoom, pan),
+            move || hud_top_bar(win.clone(), h_top.clone(), chapter_count_memo, zoom, pan),
         ))
         .child(when(
             move || (h_bot_vis.hud_visible)(),
             move || {
                 hud_bottom_pill(
                     h_bot.clone(),
+                    image_count_memo,
                     page_jump_open,
                     page_jump_draft,
                     list_for_pill.clone(),
@@ -638,7 +648,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
             Rc::new(move || (h_sb_act.is_active)()),
             Rc::new(move || (h_sb_vis.show_status_bar)() && !(h_sb_vis.hud_visible)()),
             Rc::new(move || {
-                let total = h_sb_txt.image_count();
+                let total = image_count_memo.get();
                 let cur = if total == 0 {
                     0
                 } else {

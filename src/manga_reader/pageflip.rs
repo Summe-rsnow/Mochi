@@ -36,10 +36,10 @@ fn single_page_view(
 
 fn spread_slot_view(
     host: MangaReaderHost,
+    image_count: Memo<usize>,
     viewport: Signal<(f32, f32)>,
     index_fn: impl Fn() -> usize + Clone + 'static,
 ) -> impl IntoElement {
-    let h_cnt = host.clone();
     let idx_chk = index_fn.clone();
     view()
         .flex_1()
@@ -47,7 +47,7 @@ fn spread_slot_view(
         .items_center()
         .justify_center()
         .child(when(
-            move || idx_chk() < h_cnt.image_count(),
+            move || idx_chk() < image_count.get(),
             move || {
                 let h_img = host.clone();
                 let h_fit1 = host.clone();
@@ -77,6 +77,7 @@ fn spread_slot_view(
 
 pub(super) fn pageflip_reader_view(
     host: MangaReaderHost,
+    image_count: Memo<usize>,
     viewport: Signal<(f32, f32)>,
     zoom: Signal<f32>,
     pan: Signal<(f32, f32)>,
@@ -314,8 +315,18 @@ pub(super) fn pageflip_reader_view(
                                 .justify_center()
                                 .gap_2()
                                 .px_2()
-                                .child(spread_slot_view(h_spread.clone(), viewport, left_idx))
-                                .child(spread_slot_view(h_spread.clone(), viewport, right_idx))
+                                .child(spread_slot_view(
+                                    h_spread.clone(),
+                                    image_count,
+                                    viewport,
+                                    left_idx,
+                                ))
+                                .child(spread_slot_view(
+                                    h_spread.clone(),
+                                    image_count,
+                                    viewport,
+                                    right_idx,
+                                ))
                         },
                     )
                     .otherwise(move || {
