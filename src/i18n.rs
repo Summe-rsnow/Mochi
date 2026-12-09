@@ -66,6 +66,9 @@ fn zh_cn(key: &'static str) -> &'static str {
         "ReaderPullNextChapter" => "继续上拉进入下一话",
         "ReaderReleaseNextChapter" => "松手进入下一话",
         "ReaderWheelNextChapter" => "继续向下滚动进入下一话",
+        "ReaderPullPrevChapter" => "继续下拉进入上一话",
+        "ReaderReleasePrevChapter" => "松手进入上一话",
+        "ReaderWheelPrevChapter" => "继续向上滚动进入上一话",
 
         "FitModeWidth" => "宽度",
         "FitModeHeight" => "高度",
@@ -146,6 +149,9 @@ fn en_us(key: &'static str) -> &'static str {
         "ReaderPullNextChapter" => "Pull up for next chapter",
         "ReaderReleaseNextChapter" => "Release for next chapter",
         "ReaderWheelNextChapter" => "Keep scrolling down for next chapter",
+        "ReaderPullPrevChapter" => "Pull down for previous chapter",
+        "ReaderReleasePrevChapter" => "Release for previous chapter",
+        "ReaderWheelPrevChapter" => "Keep scrolling up for previous chapter",
 
         "FitModeWidth" => "Width",
         "FitModeHeight" => "Height",
@@ -196,5 +202,9 @@ mod tests {
         assert_eq!(t(BentoLocale::EnUs, "NovelThemeSepia"), "Sepia");
         assert_eq!(pages_count(BentoLocale::ZhCn, 18), "18 页");
         assert_eq!(pages_count(BentoLocale::EnUs, 18), "18 p");
+        assert_eq!(t(BentoLocale::ZhCn, "ReaderPullPrevChapter"), "继续下拉进入上一话");
+        assert_eq!(t(BentoLocale::EnUs, "ReaderPullPrevChapter"), "Pull down for previous chapter");
+        assert_eq!(t(BentoLocale::ZhCn, "ReaderReleasePrevChapter"), "松手进入上一话");
+        assert_eq!(t(BentoLocale::EnUs, "ReaderWheelPrevChapter"), "Keep scrolling up for previous chapter");
     }
 }
