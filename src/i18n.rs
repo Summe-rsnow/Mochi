@@ -62,6 +62,10 @@ fn zh_cn(key: &'static str) -> &'static str {
         "ReaderLoading" => "正在加载...",
         "ReaderSaveImage" => "保存图片",
         "ReaderStatusBar" => "底部状态栏",
+        "ReaderPageGap" => "图片间隔",
+        "ReaderPullNextChapter" => "继续上拉进入下一话",
+        "ReaderReleaseNextChapter" => "松手进入下一话",
+        "ReaderWheelNextChapter" => "继续向下滚动进入下一话",
 
         "FitModeWidth" => "宽度",
         "FitModeHeight" => "高度",
@@ -138,6 +142,10 @@ fn en_us(key: &'static str) -> &'static str {
         "ReaderLoading" => "Loading...",
         "ReaderSaveImage" => "Save Image",
         "ReaderStatusBar" => "Status Bar",
+        "ReaderPageGap" => "Page Gap",
+        "ReaderPullNextChapter" => "Pull up for next chapter",
+        "ReaderReleaseNextChapter" => "Release for next chapter",
+        "ReaderWheelNextChapter" => "Keep scrolling down for next chapter",
 
         "FitModeWidth" => "Width",
         "FitModeHeight" => "Height",

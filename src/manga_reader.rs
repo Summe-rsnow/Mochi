@@ -13,6 +13,7 @@ use nsh_core::element::desktop::{title_bar, WindowRef};
 use nsh_core::element::{ImageSrc, StyleRefinement};
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
+use nsh_core::{PanActivation, PanDirection};
 
 use crate::hud::{
     reader_chapter_picker, reader_color, reader_dark, reader_focus_ring, reader_hint_tooltip,
@@ -61,6 +62,8 @@ pub struct MangaReaderHost {
     pub go_back: Rc<dyn Fn()>,
     pub show_status_bar: Rc<dyn Fn() -> bool>,
     pub set_show_status_bar: Rc<dyn Fn(bool)>,
+    pub scroll_gap: Rc<dyn Fn() -> bool>,
+    pub set_scroll_gap: Rc<dyn Fn(bool)>,
     pub save_image: Option<Rc<dyn Fn(usize)>>,
 }
 
@@ -126,6 +129,9 @@ fn scroll_reader_view(
     zoom: Signal<f32>,
     scroll_list_ref: ElementRef,
     scroll_offset_y: Stored<f32>,
+    at_bottom: Rc<Cell<bool>>,
+    raw_pull_y: AnimatedValue,
+    wheel_overscroll_ready: Signal<bool>,
 ) -> impl IntoElement {
     let initial_idx = untracked(|| {
         let cnt = host.image_count();
@@ -135,20 +141,131 @@ fn scroll_reader_view(
             (host.page)().min(cnt - 1)
         }
     });
+    let mounted_at = Instant::now();
+    scroll_offset_y.replace(0.0);
+    at_bottom.set(false);
+    raw_pull_y.set(0.0);
+
     let h_count = host.clone();
     let h_item = host.clone();
     let h_keys = host.clone();
     let h_view = host.clone();
-    let h_scroll = host;
+    let h_scroll = host.clone();
+    let h_ft_has = host.clone();
+    let h_ft_next = host.clone();
+    let h_pan_en = host.clone();
+    let h_pan_next = host;
+
     let image_count_memo = computed(move || h_count.image_count());
     let last_viewable_at: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
     let last_viewable_scroll = last_viewable_at.clone();
+    let at_bottom_scroll = Rc::clone(&at_bottom);
 
-    virtual_list(
+    // Progressive rubber-band damping evaluated natively on the UI/compositor thread
+    let damped_pull_y = raw_pull_y.interpolate(
+        &[-320.0, -180.0, -90.0, 0.0, 40.0],
+        &[-84.0, -62.0, -38.0, 0.0, 0.0],
+    );
+
+    let footer_el = view()
+        .w_full()
+        .min_h(px(76.0))
+        .px_4()
+        .py_4()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .child(
+            when(
+                move || (h_ft_has.has_next_chapter)(),
+                move || {
+                    let h_ft_go = h_ft_next.clone();
+                    let is_mobile = bento::shell::is_mobile_platform();
+                    view()
+                        .items_center()
+                        .justify_center()
+                        .gap_1p5()
+                        .child(
+                            button()
+                                .test_id("reader-scroll-next-chapter-btn")
+                                .on_press(move || {
+                                    let h = h_ft_go.clone();
+                                    spawn(async move {
+                                        (h.next_chapter)();
+                                    });
+                                })
+                                .accessibility_label(move || Some(tr("ReaderNextChapter")))
+                                .h(px(36.0))
+                                .px_4()
+                                .flex_row()
+                                .items_center()
+                                .gap_1p5()
+                                .rounded_full()
+                                .border_1()
+                                .border_color(move || {
+                                    if wheel_overscroll_ready.get() {
+                                        reader_dark(theme().primary)
+                                    } else {
+                                        reader_color("reader-overlay-border")
+                                    }
+                                })
+                                .bg(move || reader_color("reader-overlay"))
+                                .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
+                                .active(|s| {
+                                    s.scale(move || if reduce_motion() { 1.0_f32 } else { 0.97_f32 })
+                                })
+                                .focus_visible(reader_focus_ring)
+                                .child(
+                                    text(move || {
+                                        if wheel_overscroll_ready.get() {
+                                            tr("ReaderReleaseNextChapter")
+                                        } else if is_mobile {
+                                            tr("ReaderPullNextChapter")
+                                        } else {
+                                            tr("ReaderNextChapter")
+                                        }
+                                    })
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(move || {
+                                        if wheel_overscroll_ready.get() {
+                                            reader_dark(theme().primary)
+                                        } else {
+                                            reader_color("reader-overlay-foreground")
+                                        }
+                                    }),
+                                )
+                                .child(reader_svg_icon(icons::CHEVRONS_RIGHT, 14.0, move || {
+                                    if wheel_overscroll_ready.get() {
+                                        reader_dark(theme().primary)
+                                    } else {
+                                        reader_color("reader-overlay-muted")
+                                    }
+                                })),
+                        )
+                        .child(when(
+                            move || !is_mobile,
+                            || {
+                                text(move || tr("ReaderWheelNextChapter"))
+                                    .text_xs()
+                                    .text_color(move || reader_color("reader-overlay-muted"))
+                            },
+                        ))
+                },
+            )
+            .otherwise(|| {
+                text(move || tr("ReaderEnd"))
+                    .text_xs()
+                    .text_color(move || reader_color("reader-overlay-muted"))
+            }),
+        );
+
+    let list_el = virtual_list(
         move || image_count_memo.get(),
         move |at| {
             let h_loaded = h_item.clone();
             let h_hud = h_item.clone();
+            let h_gap = h_item.clone();
             let h_img = h_item.clone();
             let h_fit1 = h_item.clone();
             let h_fit2 = h_item.clone();
@@ -161,7 +278,13 @@ fn scroll_reader_view(
                 .w_full()
                 .items_center()
                 .justify_center()
-                .py_1()
+                .py(move || {
+                    if (h_gap.scroll_gap)() {
+                        px(4.0)
+                    } else {
+                        px(0.0)
+                    }
+                })
                 .on_press(move || (h_hud.toggle_hud)())
                 .child(
                     view()
@@ -226,12 +349,21 @@ fn scroll_reader_view(
     .keys(move || (h_keys.images)())
     .estimated_item_size(px(720.0))
     .initial_scroll_index(initial_idx)
+    .footer(footer_el)
     .viewability(Viewability {
         view_area_coverage_threshold: Some(percentage(0.15)),
         item_visible_threshold: None,
     })
     .on_viewable_items_change(move |items: &ViewableItems| {
         if let Some((first, last)) = items.viewable {
+            // Guard initial mount measurement right after switching chapters so page 1 isn't clobbered
+            if initial_idx == 0
+                && first > 0
+                && scroll_offset_y.get() <= 2.0
+                && mounted_at.elapsed() < Duration::from_millis(180)
+            {
+                return;
+            }
             last_viewable_at.set(Some(Instant::now()));
             (h_view.set_page)(first);
             untracked(|| {
@@ -247,13 +379,19 @@ fn scroll_reader_view(
         scroll_offset_y.replace(e.offset.y.0);
         let total = image_count_memo.get_untracked();
         if total == 0 {
+            at_bottom_scroll.set(false);
             return;
         }
         let max_scroll = (e.content_size.height.0 - e.size.height.0).max(0.0);
+        let y = e.offset.y.0;
+        let near_bottom = max_scroll <= 2.0 || y >= max_scroll - 8.0;
+        at_bottom_scroll.set(near_bottom);
         if max_scroll <= 1.0 {
             return;
         }
-        let y = e.offset.y.0;
+        if initial_idx == 0 && y <= 2.0 && mounted_at.elapsed() < Duration::from_millis(180) {
+            return;
+        }
         let estimated = if y <= 2.0 {
             Some(0usize)
         } else if y >= max_scroll - 2.0 {
@@ -279,7 +417,41 @@ fn scroll_reader_view(
     })
     .element_ref(&scroll_list_ref)
     .flex_1()
-    .w_full()
+    .w_full();
+
+    let pull_end = raw_pull_y.clone();
+    let inner_wrap = view().flex_1().w_full().h_full().child(list_el);
+    let inner_wrap = if reduce_motion() {
+        inner_wrap
+    } else {
+        inner_wrap.bind_translate_y(&damped_pull_y)
+    };
+
+    view()
+        .flex_1()
+        .w_full()
+        .h_full()
+        .overflow_hidden()
+        .pan_enabled(move || (h_pan_en.has_next_chapter)())
+        .pan_activation(PanActivation::vertical(px(8.0), px(24.0)).direction(PanDirection::Up))
+        .pan_values(None, Some(&raw_pull_y))
+        .on_pan_end(move |e: &PanEvent| {
+            if reduce_motion() {
+                pull_end.set(0.0);
+            } else {
+                pull_end.spring(0.0, Spring::new(260.0).damping_ratio(0.88));
+            }
+            if !e.cancelled
+                && (e.translation.y.0 <= -68.0 || e.velocity_y <= -380.0)
+                && untracked(|| (h_pan_next.has_next_chapter)())
+            {
+                let hn = h_pan_next.clone();
+                spawn(async move {
+                    (hn.next_chapter)();
+                });
+            }
+        })
+        .child(inner_wrap)
 }
 
 fn single_page_view(
@@ -700,7 +872,10 @@ fn quick_settings_popover(
     let h_m3 = host.clone();
     let h_m4 = host.clone();
     let h_m_pf = host.clone();
+    let h_m_sc = host.clone();
     let h_l = host.clone();
+    let h_gap_c = host.clone();
+    let h_gap_s = host.clone();
     let h_rtl_c = host.clone();
     let h_rtl_s = host.clone();
     let h_sb_c = host.clone();
@@ -766,6 +941,21 @@ fn quick_settings_popover(
                                     move || tr("ReaderPageFlip"),
                                     move || (h_m4.set_mode)(ReadingMode::PageFlip),
                                 )),
+                        ))
+                        .child(when(
+                            move || (h_m_sc.mode)() == ReadingMode::Scroll,
+                            move || {
+                                let hc = h_gap_c.clone();
+                                let hs = h_gap_s.clone();
+                                quick_settings_row(
+                                    "ReaderPageGap",
+                                    reader_toggle_switch(
+                                        move || (hc.scroll_gap)(),
+                                        move || Some(tr("ReaderPageGap")),
+                                        move |v| (hs.set_scroll_gap)(v),
+                                    ),
+                                )
+                            },
                         ))
                         .child(when(
                             move || (h_m_pf.mode)() == ReadingMode::PageFlip,
@@ -1410,7 +1600,27 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
     let page_jump_draft = signal(String::new());
     let scroll_list_ref = element_ref();
     let scroll_offset_y = stored(0.0_f32);
+    let at_bottom: Rc<Cell<bool>> = Rc::new(Cell::new(false));
+    let raw_pull_y = animated_value(0.0);
+    let wheel_overscroll: Rc<Cell<f32>> = Rc::new(Cell::new(0.0));
+    let last_wheel_overscroll: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
+    let wheel_reset_gen: Rc<Cell<u64>> = Rc::new(Cell::new(0));
+    let wheel_overscroll_ready = signal(false);
     let last_wheel_turn: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
+
+    // Reset scroll/overscroll state whenever chapter changes
+    let h_reset_ch = host.clone();
+    let at_bot_reset = Rc::clone(&at_bottom);
+    let wheel_os_reset = Rc::clone(&wheel_overscroll);
+    let pull_reset = raw_pull_y.clone();
+    effect(move || {
+        let _ = (h_reset_ch.chapter_index)();
+        scroll_offset_y.replace(0.0);
+        at_bot_reset.set(false);
+        wheel_os_reset.set(0.0);
+        wheel_overscroll_ready.set(false);
+        pull_reset.set(0.0);
+    });
 
     // Reset pan whenever page or chapter changes
     let h_reset = host.clone();
@@ -1552,6 +1762,10 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
 
     let list_for_scroll = scroll_list_ref.clone();
     let list_for_pill = scroll_list_ref;
+    let at_bottom_wheel = Rc::clone(&at_bottom);
+    let at_bottom_scroll = Rc::clone(&at_bottom);
+    let pull_wheel = raw_pull_y.clone();
+    let pull_scroll = raw_pull_y;
 
     let h_wheel = host.clone();
     let h_load = host.clone();
@@ -1613,6 +1827,60 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                         (h_wheel.prev_page)();
                     }
                 }
+            } else if at_bottom_wheel.get()
+                && dy > 0.0
+                && untracked(|| (h_wheel.has_next_chapter)())
+            {
+                let now = Instant::now();
+                let expired = last_wheel_overscroll
+                    .get()
+                    .is_none_or(|prev| now.duration_since(prev) > Duration::from_millis(650));
+                let acc = if expired { 0.0 } else { wheel_overscroll.get() } + dy.min(90.0);
+                last_wheel_overscroll.set(Some(now));
+                wheel_overscroll.set(acc);
+                if !reduce_motion() {
+                    pull_wheel.set(-(acc * 1.1).min(240.0));
+                }
+                wheel_overscroll_ready.set(acc >= 140.0);
+                let reset_seq = wheel_reset_gen.get().wrapping_add(1);
+                wheel_reset_gen.set(reset_seq);
+                if acc >= 220.0 {
+                    wheel_overscroll.set(0.0);
+                    wheel_overscroll_ready.set(false);
+                    if reduce_motion() {
+                        pull_wheel.set(0.0);
+                    } else {
+                        pull_wheel.spring(0.0, Spring::new(260.0).damping_ratio(0.88));
+                    }
+                    let hn = h_wheel.clone();
+                    spawn(async move {
+                        (hn.next_chapter)();
+                    });
+                } else {
+                    let gen_rc = Rc::clone(&wheel_reset_gen);
+                    let acc_rc = Rc::clone(&wheel_overscroll);
+                    let pw = pull_wheel.clone();
+                    spawn(async move {
+                        timer(Duration::from_millis(320)).await;
+                        if gen_rc.get() == reset_seq {
+                            acc_rc.set(0.0);
+                            wheel_overscroll_ready.set(false);
+                            if reduce_motion() {
+                                pw.set(0.0);
+                            } else {
+                                pw.spring(0.0, Spring::new(260.0).damping_ratio(0.88));
+                            }
+                        }
+                    });
+                }
+            } else if dy < 0.0 && wheel_overscroll.get() > 0.0 {
+                wheel_overscroll.set(0.0);
+                wheel_overscroll_ready.set(false);
+                if reduce_motion() {
+                    pull_wheel.set(0.0);
+                } else {
+                    pull_wheel.spring(0.0, Spring::new(260.0).damping_ratio(0.88));
+                }
             }
         })
         .child(
@@ -1657,6 +1925,8 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                         let h_empty_hud = h_body.clone();
                         let h_mode = h_body.clone();
                         let list_ref = list_for_scroll.clone();
+                        let at_bot_outer = Rc::clone(&at_bottom_scroll);
+                        let pull_outer = pull_scroll.clone();
                         when(
                             move || h_empty_chk.image_count() == 0,
                             move || {
@@ -1684,16 +1954,37 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                             let h_pf = h_mode.clone();
                             let h_is_sc = h_mode.clone();
                             let list_ref = list_ref.clone();
+                            let at_bot_sc = Rc::clone(&at_bot_outer);
+                            let pull_sc = pull_outer.clone();
                             when(
                                 move || h_is_sc.is_scroll(),
                                 move || {
-                                    scroll_reader_view(
-                                        h_sc.clone(),
-                                        viewport,
-                                        zoom,
-                                        list_ref.clone(),
-                                        scroll_offset_y,
-                                    )
+                                    let h_ch_key = h_sc.clone();
+                                    let h_sc_inner = h_sc.clone();
+                                    let list_inner = list_ref.clone();
+                                    let at_bot_inner = Rc::clone(&at_bot_sc);
+                                    let pull_inner = pull_sc.clone();
+                                    // Key scroll_reader_view per chapter so NSH mounts a fresh VirtualList
+                                    // instead of reconciling in place with the previous chapter's scroll offset.
+                                    dynamic(move || {
+                                        let ch_idx = (h_ch_key.chapter_index)();
+                                        view()
+                                            .key(format!("manga-scroll-ch-{ch_idx}"))
+                                            .flex_1()
+                                            .w_full()
+                                            .h_full()
+                                            .child(scroll_reader_view(
+                                                h_sc_inner.clone(),
+                                                viewport,
+                                                zoom,
+                                                list_inner.clone(),
+                                                scroll_offset_y,
+                                                Rc::clone(&at_bot_inner),
+                                                pull_inner.clone(),
+                                                wheel_overscroll_ready,
+                                            ))
+                                            .into_element()
+                                    })
                                 },
                             )
                             .otherwise(move || {
