@@ -53,7 +53,11 @@ pub struct NovelReaderHost {
     pub set_show_status_bar: Rc<dyn Fn(bool)>,
     pub chapters: Rc<dyn Fn() -> Vec<ReaderChapterInfo>>,
     pub chapter_index: Rc<dyn Fn() -> usize>,
+    /// Jumps to the previous chapter/volume at page 1 (used by top HUD toolbar controls).
     pub prev_chapter: Rc<dyn Fn()>,
+    /// Jumps to the previous chapter/volume at its last page (used by manual backward page turns).
+    /// Falls back to [`Self::prev_chapter`] when `None`.
+    pub prev_chapter_at_end: Option<Rc<dyn Fn()>>,
     pub next_chapter: Rc<dyn Fn()>,
     pub select_chapter: Rc<dyn Fn(usize, String)>,
     pub hud_visible: Rc<dyn Fn() -> bool>,
@@ -83,6 +87,14 @@ impl NovelReaderHost {
 
     pub(super) fn border(&self) -> AdaptiveColor {
         color((self.settings)().theme.border_token())
+    }
+
+    pub(super) fn go_prev_chapter_at_end(&self) {
+        if let Some(f) = &self.prev_chapter_at_end {
+            f();
+        } else {
+            (self.prev_chapter)();
+        }
     }
 }
 
@@ -184,7 +196,7 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
                 if dir > 0 {
                     (h_flip.next_chapter)();
                 } else {
-                    (h_flip.prev_chapter)();
+                    h_flip.go_prev_chapter_at_end();
                 }
                 return;
             }
@@ -200,7 +212,7 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
                 align_page_for_columns(cur + step, cols, list.len())
             } else {
                 if cur == 0 {
-                    (h_flip.prev_chapter)();
+                    h_flip.go_prev_chapter_at_end();
                     return;
                 }
                 align_page_for_columns(cur.saturating_sub(step), cols, list.len())

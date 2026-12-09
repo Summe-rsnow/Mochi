@@ -51,7 +51,11 @@ pub struct MangaReaderHost {
     pub current_chapter_name: Rc<dyn Fn() -> String>,
     pub has_prev_chapter: Rc<dyn Fn() -> bool>,
     pub has_next_chapter: Rc<dyn Fn() -> bool>,
+    /// Jumps to the previous chapter at page 1 (used by top HUD toolbar controls).
     pub prev_chapter: Rc<dyn Fn()>,
+    /// Jumps to the previous chapter at its last page (used by manual scroll/pull-up transitions).
+    /// Falls back to [`Self::prev_chapter`] when `None`.
+    pub prev_chapter_at_end: Option<Rc<dyn Fn()>>,
     pub next_chapter: Rc<dyn Fn()>,
     pub go_to_chapter: Rc<dyn Fn(usize)>,
     pub hud_visible: Rc<dyn Fn() -> bool>,
@@ -80,6 +84,14 @@ impl MangaReaderHost {
 
     pub(super) fn is_double(&self) -> bool {
         (self.mode)() == ReadingMode::PageFlip && (self.layout)() == PageLayout::Double
+    }
+
+    pub(super) fn go_prev_chapter_at_end(&self) {
+        if let Some(f) = &self.prev_chapter_at_end {
+            f();
+        } else {
+            (self.prev_chapter)();
+        }
     }
 
     pub(super) fn page_image_src_or_request(&self, index: usize) -> ImageSrc {
@@ -458,7 +470,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                     }
                     let hp = h_wheel.clone();
                     spawn(async move {
-                        (hp.prev_chapter)();
+                        hp.go_prev_chapter_at_end();
                     });
                 } else {
                     let gen_rc = Rc::clone(&wheel_reset_gen);

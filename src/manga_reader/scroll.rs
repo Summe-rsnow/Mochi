@@ -87,7 +87,7 @@ pub(super) fn scroll_reader_view(
                         .on_press(move || {
                             let h = h_hd_go.clone();
                             spawn(async move {
-                                (h.prev_chapter)();
+                                h.go_prev_chapter_at_end();
                             });
                         })
                         .accessibility_label(move || Some(tr("ReaderPrevChapter")))
@@ -440,7 +440,7 @@ pub(super) fn scroll_reader_view(
                 {
                     let hp = h_pan_next.clone();
                     spawn(async move {
-                        (hp.prev_chapter)();
+                        hp.go_prev_chapter_at_end();
                     });
                 }
             }
