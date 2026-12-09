@@ -155,8 +155,10 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
     effect(move || {
         let _ = (h_reset_ch.chapter_index)();
         scroll_offset_y.replace(0.0);
-        at_top_reset.set(true);
-        at_bot_reset.set(false);
+        let start_page = untracked(|| (h_reset_ch.page)());
+        let total = untracked(|| h_reset_ch.image_count());
+        at_top_reset.set(start_page == 0);
+        at_bot_reset.set(total > 0 && start_page + 1 >= total);
         wheel_os_reset.set(0.0);
         wheel_prev_ready.set(false);
         wheel_overscroll_ready.set(false);

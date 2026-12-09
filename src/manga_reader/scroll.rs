@@ -30,18 +30,18 @@ pub(super) fn scroll_reader_view(
     wheel_prev_ready: Signal<bool>,
     wheel_overscroll_ready: Signal<bool>,
 ) -> impl IntoElement {
-    let initial_idx = untracked(|| {
+    let (initial_idx, initial_cnt) = untracked(|| {
         let cnt = host.image_count();
         if cnt == 0 {
-            0
+            (0, 0)
         } else {
-            (host.page)().min(cnt - 1)
+            ((host.page)().min(cnt - 1), cnt)
         }
     });
     let mounted_at = Instant::now();
     scroll_offset_y.replace(0.0);
     at_top.set(initial_idx == 0);
-    at_bottom.set(false);
+    at_bottom.set(initial_cnt > 0 && initial_idx + 1 >= initial_cnt);
     raw_pull_y.set(0.0);
 
     let h_count = host.clone();
@@ -340,11 +340,10 @@ pub(super) fn scroll_reader_view(
     })
     .on_viewable_items_change(move |items: &ViewableItems| {
         if let Some((first, last)) = items.viewable {
-            // Guard initial mount measurement right after switching chapters so page 1 isn't clobbered
-            if initial_idx == 0
-                && first > 0
+            // Guard initial mount measurement right after switching chapters so page 1 or last page isn't clobbered
+            if mounted_at.elapsed() < Duration::from_millis(180)
                 && scroll_offset_y.get() <= 2.0
-                && mounted_at.elapsed() < Duration::from_millis(180)
+                && ((initial_idx == 0 && first > 0) || (initial_idx > 0 && first == 0))
             {
                 return;
             }
@@ -376,7 +375,7 @@ pub(super) fn scroll_reader_view(
         if max_scroll <= 1.0 {
             return;
         }
-        if initial_idx == 0 && y <= 2.0 && mounted_at.elapsed() < Duration::from_millis(180) {
+        if y <= 2.0 && mounted_at.elapsed() < Duration::from_millis(180) {
             return;
         }
         let estimated = if y <= 2.0 {
