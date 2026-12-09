@@ -126,6 +126,17 @@ pub fn mime_from_bytes(data: &[u8]) -> &'static str {
     "image/jpeg"
 }
 
+/// Infers a lowercase file extension (`"png"`, `"webp"`, `"gif"`, `"bmp"`, `"jpg"`) from magic bytes.
+pub fn ext_from_bytes(data: &[u8]) -> &'static str {
+    match mime_from_bytes(data) {
+        "image/png" => "png",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        "image/bmp" => "bmp",
+        _ => "jpg",
+    }
+}
+
 /// Encodes raw image bytes into a `data:<mime>;base64,...` URI.
 pub fn to_data_url(data: &[u8]) -> String {
     let mime = mime_from_bytes(data);
@@ -192,6 +203,11 @@ mod tests {
         assert_eq!(mime_from_bytes(b"GIF89a"), "image/gif");
         assert_eq!(mime_from_bytes(b"RIFF\x00\x00\x00\x00WEBP"), "image/webp");
         assert_eq!(mime_from_bytes(b"BM\x00\x00"), "image/bmp");
+        assert_eq!(ext_from_bytes(b"\x89PNG\r\n\x1a\nxxxx"), "png");
+        assert_eq!(ext_from_bytes(b"\xFF\xD8\xFF\xE0"), "jpg");
+        assert_eq!(ext_from_bytes(b"GIF89a"), "gif");
+        assert_eq!(ext_from_bytes(b"RIFF\x00\x00\x00\x00WEBP"), "webp");
+        assert_eq!(ext_from_bytes(b"BM\x00\x00"), "bmp");
     }
 
     #[test]

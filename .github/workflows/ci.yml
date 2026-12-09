@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Guard against local Cargo [patch]
+        shell: bash
+        run: |
+          if grep -Eq '^[[:space:]]*\[patch\.' Cargo.toml; then
+            echo "::error::Uncommented [patch] block found in Cargo.toml"
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check all targets
+        run: cargo check --all-targets
+
+      - name: Run unit tests (opencc-fmmseg, locales, icons, paginator)
+        run: cargo test

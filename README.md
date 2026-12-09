@@ -24,9 +24,9 @@
 | 模块 | 职责 |
 |---|---|
 | `models` | 跨应用统一阅读领域模型（`FitMode`、`ReadingMode`、`PageLayout`、`ReaderChapterInfo`、`NovelReaderSettings`） |
-| `novel` | 确定性小说排版与分页引擎（单栏/双栏、插图独占页、字偏移定位）、5 套护眼主题预设及内置繁转简转换器（`novel::converter`） |
-| `image_cache` | 有界条数与字节预算的 `ImageLruCache`、魔数 MIME 识别、原始尺寸解析与 Base64 Data URI 编码 |
-| `i18n` | 内置简体中文 / English 阅读器词典，自动跟随 `bento::i18n::bento_locale()` 实时切换 |
+| `novel` | 确定性小说排版与分页引擎（单栏/双栏、插图独占页、字偏移定位）、5 套护眼主题预设及基于 `opencc-fmmseg` 的纯 Rust 繁转简转换器（`novel::converter`） |
+| `image_cache` | 有界条数与字节预算的 `ImageLruCache`、魔数 MIME / 扩展名识别（`mime_from_bytes` / `ext_from_bytes`）、原始尺寸解析与 Base64 Data URI 编码 |
+| `i18n` | 基于 `assets/locales/*.json` 与 `bento::LocaleCatalog` 的简体中文 / English 阅读器词典，自动跟随 `bento_locale()` 实时切换 |
 | `hud` | 沉浸式暗色浮层 HUD 基础控件（工具栏图标按钮、移动端触控尺寸适配、底部时间/电量状态栏、分段控件、暗色开关与窗口控制按钮） |
 | `novel_reader` | 通过 `NovelReaderHost` 适配器接入的沉浸式小说阅读器（平移/覆盖/淡入淡出/滚动、单双栏、字号/行距/水平与垂直页边距/段间距、触控滑动、插图灯箱、快捷键） |
 | `manga_reader` | 通过 `MangaReaderHost` 适配器接入的沉浸式漫画阅读器（滚动长条/翻页、单双页与 RTL、缩放与拖拽平移、长按保存原图、触控滑动、页码跳转、章节选择、快捷键） |
@@ -39,8 +39,8 @@
 
 ```toml
 [dependencies]
-bento = { git = "https://github.com/Summe-rsnow/Bento.git", tag = "v1.8.0" }
-mochi = { git = "https://github.com/Summe-rsnow/Mochi.git", tag = "v1.1.0" }
+bento = { git = "https://github.com/Summe-rsnow/Bento.git", tag = "v1.10.0" }
+mochi = { git = "https://github.com/Summe-rsnow/Mochi.git", tag = "v1.2.0" }
 
 # 本地联调时可临时启用：
 # [patch."https://github.com/Summe-rsnow/Mochi.git"]

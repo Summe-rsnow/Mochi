@@ -1,0 +1,607 @@
+//! Immersive native desktop novel reader with compositor-driven page-flip animations
+//! (`Slide`, `Cover` with spine shadow, `Fade`, and `Scroll`), desktop single/double
+//! column spreads, 5 eye-care themes, typography controls, inline illustration lightbox,
+//! Traditional-to-Simplified conversion, and scoped keyboard shortcuts.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use bento::shell::{is_window_fullscreen, set_window_fullscreen, toggle_window_fullscreen};
+use bento::ui::{color, MOTION_BASE_MS};
+use nsh_base::theme;
+use nsh_core::element::desktop::WindowRef;
+use nsh_core::element::ImageSrc;
+use nsh_core::keymap::When;
+use nsh_core::prelude::*;
+
+use crate::hud::reader_status_bar;
+use crate::i18n::tr;
+use crate::models::{NovelReaderSettings, ReaderChapterInfo};
+use crate::novel::{
+    align_page_for_columns, convert_blocks, find_page_for_offset, paginate_blocks_with_margins,
+    NovelBlock, NovelColumns, NovelPageMode, NovelPageSlice, NovelThemePreset,
+};
+
+
+mod hud;
+mod surface;
+
+use hud::{illustration_lightbox, novel_bottom_hud, novel_top_hud};
+use surface::{novel_paginated_surface, novel_scroll_surface};
+
+/// Host adapter connecting a local (`Mango`) or online (`Matcha`) store to [`novel_reader_screen`].
+#[derive(Clone)]
+pub struct NovelReaderHost {
+    pub is_active: Rc<dyn Fn() -> bool>,
+    pub loading: Rc<dyn Fn() -> bool>,
+    pub error: Rc<dyn Fn() -> Option<String>>,
+    pub blocks: Rc<dyn Fn() -> Vec<NovelBlock>>,
+    pub char_offset: Rc<dyn Fn() -> usize>,
+    pub set_char_offset: Rc<dyn Fn(usize)>,
+    pub settings: Rc<dyn Fn() -> NovelReaderSettings>,
+    pub set_page_mode: Rc<dyn Fn(NovelPageMode)>,
+    pub set_theme: Rc<dyn Fn(NovelThemePreset)>,
+    pub set_font_size: Rc<dyn Fn(u32)>,
+    pub set_line_height_pct: Rc<dyn Fn(u32)>,
+    pub set_padding: Rc<dyn Fn(u32)>,
+    pub set_vertical_padding: Rc<dyn Fn(u32)>,
+    pub set_paragraph_spacing: Rc<dyn Fn(u32)>,
+    pub set_columns: Rc<dyn Fn(NovelColumns)>,
+    pub set_convert_sc: Rc<dyn Fn(bool)>,
+    pub show_status_bar: Rc<dyn Fn() -> bool>,
+    pub set_show_status_bar: Rc<dyn Fn(bool)>,
+    pub chapters: Rc<dyn Fn() -> Vec<ReaderChapterInfo>>,
+    pub chapter_index: Rc<dyn Fn() -> usize>,
+    pub prev_chapter: Rc<dyn Fn()>,
+    pub next_chapter: Rc<dyn Fn()>,
+    pub select_chapter: Rc<dyn Fn(usize, String)>,
+    pub hud_visible: Rc<dyn Fn() -> bool>,
+    pub toggle_hud: Rc<dyn Fn()>,
+    pub chapter_picker_open: Rc<dyn Fn() -> bool>,
+    pub set_chapter_picker_open: Rc<dyn Fn(bool)>,
+    pub quick_settings_open: Rc<dyn Fn() -> bool>,
+    pub set_quick_settings_open: Rc<dyn Fn(bool)>,
+    pub close_popovers: Rc<dyn Fn() -> bool>,
+    pub go_back: Rc<dyn Fn()>,
+    pub image_src_for: Rc<dyn Fn(&str) -> Option<ImageSrc>>,
+    pub request_image: Rc<dyn Fn(&str)>,
+}
+
+impl NovelReaderHost {
+    pub(super) fn bg(&self) -> AdaptiveColor {
+        color((self.settings)().theme.bg_token())
+    }
+
+    pub(super) fn fg(&self) -> AdaptiveColor {
+        color((self.settings)().theme.fg_token())
+    }
+
+    pub(super) fn muted(&self) -> AdaptiveColor {
+        color((self.settings)().theme.muted_token())
+    }
+
+    pub(super) fn border(&self) -> AdaptiveColor {
+        color((self.settings)().theme.border_token())
+    }
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct SpreadSnapshot {
+    pub(super) left: NovelPageSlice,
+    pub(super) right: Option<NovelPageSlice>,
+}
+
+pub(super) fn reader_safe_insets() -> bento::shell::SafeInsets {
+    bento::shell::effective_safe_insets()
+}
+
+/// Immersive novel reader screen with page-flip animations.
+pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
+    let viewport_size = signal((960.0_f32, 680.0_f32));
+    let page_idx = signal(0usize);
+    let lightbox_src = signal(Option::<String>::None);
+
+    let curr_x = animated_value(0.0);
+    let curr_opacity = animated_value(1.0);
+    let prev_x = animated_value(0.0);
+    let prev_opacity = animated_value(0.0);
+    let cover_out_x = animated_value(-10_000.0);
+    let cover_out_opacity = animated_value(0.0);
+    let prev_under_snap = signal(Option::<SpreadSnapshot>::None);
+    let prev_over_snap = signal(Option::<SpreadSnapshot>::None);
+    let anim_seq = signal(0u64);
+
+    let h_blocks = host.clone();
+    let effective_blocks = computed(move || {
+        let raw = (h_blocks.blocks)();
+        let sc = (h_blocks.settings)().convert_sc;
+        convert_blocks(&raw, sc)
+    });
+
+    let h_cols = host.clone();
+    let effective_columns = computed(move || {
+        let s = (h_cols.settings)();
+        let (vw, _) = viewport_size.get();
+        if s.columns == NovelColumns::Double && vw >= 760.0 {
+            NovelColumns::Double
+        } else {
+            NovelColumns::Single
+        }
+    });
+
+    let h_pages = host.clone();
+    let pages = computed(move || {
+        let blocks = effective_blocks.get();
+        let s = (h_pages.settings)();
+        let (vw, vh) = viewport_size.get();
+        let insets = reader_safe_insets();
+        let usable_vw = (vw - insets.left - insets.right).max(200.0);
+        let usable_vh = (vh - insets.top - insets.bottom).max(200.0);
+        let cols = effective_columns.get();
+        paginate_blocks_with_margins(
+            &blocks,
+            usable_vw,
+            usable_vh,
+            s.font_size as f32,
+            s.line_height_pct as f32 / 100.0,
+            s.paragraph_spacing as f32,
+            s.padding as f32,
+            s.vertical_padding as f32,
+            cols,
+        )
+    });
+
+    let h_align = host.clone();
+    effect(move || {
+        let list = pages.get();
+        let cols = effective_columns.get();
+        let offset = untracked(|| (h_align.char_offset)());
+        if list.is_empty() {
+            page_idx.set(0);
+            return;
+        }
+        let target = align_page_for_columns(find_page_for_offset(&list, offset), cols, list.len());
+        page_idx.set(target);
+        if offset == usize::MAX {
+            if let Some(slice) = list.get(target) {
+                (h_align.set_char_offset)(slice.start_char_offset);
+            }
+        }
+    });
+
+    let trigger_flip = {
+        let h_flip = host.clone();
+        let curr_x = curr_x.clone();
+        let curr_opacity = curr_opacity.clone();
+        let prev_x = prev_x.clone();
+        let prev_opacity = prev_opacity.clone();
+        let cover_out_x = cover_out_x.clone();
+        let cover_out_opacity = cover_out_opacity.clone();
+        move |dir: i32| {
+            let list = pages.get_untracked();
+            if list.is_empty() {
+                if dir > 0 {
+                    (h_flip.next_chapter)();
+                } else {
+                    (h_flip.prev_chapter)();
+                }
+                return;
+            }
+            let cols = effective_columns.get_untracked();
+            let step = if cols == NovelColumns::Double { 2 } else { 1 };
+            let cur = page_idx.get_untracked();
+
+            let next = if dir > 0 {
+                if cur + step >= list.len() {
+                    (h_flip.next_chapter)();
+                    return;
+                }
+                align_page_for_columns(cur + step, cols, list.len())
+            } else {
+                if cur == 0 {
+                    (h_flip.prev_chapter)();
+                    return;
+                }
+                align_page_for_columns(cur.saturating_sub(step), cols, list.len())
+            };
+
+            let old_left = list.get(cur).cloned();
+            let old_right = if cols == NovelColumns::Double {
+                list.get(cur + 1).cloned()
+            } else {
+                None
+            };
+
+            page_idx.set(next);
+            if let Some(slice) = list.get(next) {
+                (h_flip.set_char_offset)(slice.start_char_offset);
+            }
+
+            let mode = (h_flip.settings)().page_mode;
+            let instant = mode == NovelPageMode::Scroll || reduce_motion();
+            let (vw, _) = viewport_size.get_untracked();
+            let dist = vw.max(360.0);
+
+            if instant {
+                prev_under_snap.set(None);
+                prev_over_snap.set(None);
+                curr_x.set(0.0);
+                curr_opacity.set(1.0);
+                prev_x.set(0.0);
+                prev_opacity.set(0.0);
+                cover_out_x.set(-10_000.0);
+                cover_out_opacity.set(0.0);
+                return;
+            }
+
+            let snap = old_left.map(|left| SpreadSnapshot {
+                left,
+                right: old_right,
+            });
+            let d = dir as f32;
+
+            let anim_end = match mode {
+                NovelPageMode::Slide => {
+                    prev_over_snap.set(None);
+                    cover_out_x.set(-10_000.0);
+                    cover_out_opacity.set(0.0);
+
+                    prev_under_snap.set(snap);
+                    prev_x.set(0.0);
+                    prev_opacity.set(1.0);
+                    let _ = prev_x.timing(-d * dist, MOTION_BASE_MS, Easing::EaseOut);
+
+                    curr_x.set(d * dist);
+                    curr_opacity.set(1.0);
+                    Some(curr_x.timing(0.0, MOTION_BASE_MS, Easing::EaseOut))
+                }
+                NovelPageMode::Cover => {
+                    if dir > 0 {
+                        prev_under_snap.set(None);
+                        prev_opacity.set(0.0);
+
+                        curr_x.set(0.0);
+                        curr_opacity.set(1.0);
+
+                        prev_over_snap.set(snap);
+                        cover_out_x.set(0.0);
+                        cover_out_opacity.set(1.0);
+                        Some(cover_out_x.timing(-dist, 260.0, Easing::EaseOut))
+                    } else {
+                        prev_over_snap.set(None);
+                        cover_out_x.set(-10_000.0);
+                        cover_out_opacity.set(0.0);
+
+                        prev_under_snap.set(snap);
+                        prev_x.set(0.0);
+                        prev_opacity.set(1.0);
+
+                        curr_x.set(-dist);
+                        curr_opacity.set(1.0);
+                        Some(curr_x.timing(0.0, 260.0, Easing::EaseOut))
+                    }
+                }
+                NovelPageMode::Fade => {
+                    prev_over_snap.set(None);
+                    cover_out_x.set(-10_000.0);
+                    cover_out_opacity.set(0.0);
+
+                    prev_under_snap.set(snap);
+                    prev_x.set(0.0);
+                    prev_opacity.set(1.0);
+                    let _ = prev_opacity.timing(0.0, 220.0, Easing::EaseOut);
+
+                    curr_x.set(0.0);
+                    curr_opacity.set(0.0);
+                    Some(curr_opacity.timing(1.0, 220.0, Easing::EaseOut))
+                }
+                NovelPageMode::Scroll => None,
+            };
+
+            let seq = anim_seq.get_untracked().wrapping_add(1);
+            anim_seq.set(seq);
+            let prev_opacity_cleanup = prev_opacity.clone();
+            let cover_out_x_cleanup = cover_out_x.clone();
+            let cover_out_opacity_cleanup = cover_out_opacity.clone();
+            if let Some(end) = anim_end {
+                spawn(async move {
+                    let _ = end.await;
+                    if anim_seq.get_untracked() == seq {
+                        prev_opacity_cleanup.set(0.0);
+                        prev_under_snap.set(None);
+                        cover_out_opacity_cleanup.set(0.0);
+                        cover_out_x_cleanup.set(-10_000.0);
+                        prev_over_snap.set(None);
+                    }
+                });
+            }
+        }
+    };
+
+    // Scoped keyboard shortcuts while active
+    let h_active = host.clone();
+    let in_novel = computed(move || (h_active.is_active)());
+    let win_keys = win.clone();
+    let h_keys = host.clone();
+    let flip_next_key = trigger_flip.clone();
+    let flip_prev_key = trigger_flip.clone();
+    effect(move || {
+        if !in_novel.get() {
+            return;
+        }
+        let win_esc = win_keys.clone();
+        let h_esc = h_keys.clone();
+        on_key_with(
+            "escape",
+            KeyOptions {
+                when: When::Always,
+                ..Default::default()
+            },
+            move |_| {
+                if lightbox_src.get_untracked().is_some() {
+                    lightbox_src.set(None);
+                    return;
+                }
+                if (h_esc.close_popovers)() {
+                    return;
+                }
+                if untracked(|| is_window_fullscreen(&win_esc)) {
+                    set_window_fullscreen(&win_esc, false);
+                    return;
+                }
+                (h_esc.go_back)();
+            },
+        );
+        let win_fs = win_keys.clone();
+        on_key_with(
+            "f",
+            KeyOptions {
+                when: When::Auto,
+                ..Default::default()
+            },
+            move |_| toggle_window_fullscreen(&win_fs),
+        );
+        let flip_p = flip_prev_key.clone();
+        on_key_with(
+            "arrowleft",
+            KeyOptions {
+                when: When::Auto,
+                ..Default::default()
+            },
+            move |_| flip_p(-1),
+        );
+        let flip_p2 = flip_prev_key.clone();
+        on_key_with(
+            "pageup",
+            KeyOptions {
+                when: When::Auto,
+                ..Default::default()
+            },
+            move |_| flip_p2(-1),
+        );
+        let flip_n = flip_next_key.clone();
+        on_key_with(
+            "arrowright",
+            KeyOptions {
+                when: When::Auto,
+                ..Default::default()
+            },
+            move |_| flip_n(1),
+        );
+        let flip_n2 = flip_next_key.clone();
+        on_key_with(
+            "space",
+            KeyOptions {
+                when: When::Auto,
+                ..Default::default()
+            },
+            move |_| flip_n2(1),
+        );
+        let flip_n3 = flip_next_key.clone();
+        on_key_with(
+            "pagedown",
+            KeyOptions {
+                when: When::Auto,
+                ..Default::default()
+            },
+            move |_| flip_n3(1),
+        );
+    });
+
+    let flip_prev_btn = trigger_flip.clone();
+    let flip_next_btn = trigger_flip.clone();
+    let flip_wheel = trigger_flip.clone();
+    let last_wheel_turn: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
+    let h_scroll_mode = host.clone();
+    let is_scroll_mode = move || (h_scroll_mode.settings)().page_mode == NovelPageMode::Scroll;
+
+    let h_wheel = host.clone();
+    let h_bg = host.clone();
+    let h_fg = host.clone();
+    let h_loading = host.clone();
+    let h_load_muted = host.clone();
+    let h_body = host.clone();
+    let h_top = host.clone();
+    let h_bottom = host.clone();
+    let h_lightbox = host;
+
+    view()
+        .flex_1()
+        .h_full()
+        .relative()
+        .overflow_hidden()
+        .bg(move || h_bg.bg())
+        .text_color(move || h_fg.fg())
+        .on_layout(move |b: &Bounds<Points>| {
+            let w = b.size.width.0;
+            let h = b.size.height.0;
+            if w > 100.0 && h > 100.0 {
+                let (ow, oh) = viewport_size.get_untracked();
+                if (w - ow).abs() > 4.0 || (h - oh).abs() > 4.0 {
+                    viewport_size.set((w, h));
+                }
+            }
+        })
+        .on_wheel(move |e: &WheelEvent| {
+            let (dx, dy) = e.delta.xy();
+            if e.modifiers.ctrl {
+                if dy.abs() <= 0.001 {
+                    return;
+                }
+                let cur = untracked(|| (h_wheel.settings)().font_size);
+                let next = if dy < 0.0 {
+                    cur.saturating_add(1).min(32)
+                } else {
+                    cur.saturating_sub(1).max(14)
+                };
+                if next != cur {
+                    (h_wheel.set_font_size)(next);
+                }
+                return;
+            }
+            if untracked(|| (h_wheel.settings)().page_mode) != NovelPageMode::Scroll {
+                let delta = if dx.abs() > dy.abs() { dx } else { dy };
+                if delta.abs() <= 0.001 {
+                    return;
+                }
+                let now = Instant::now();
+                let allow = last_wheel_turn
+                    .get()
+                    .is_none_or(|prev| now.duration_since(prev) >= Duration::from_millis(250));
+                if allow {
+                    last_wheel_turn.set(Some(now));
+                    if delta > 0.0 {
+                        flip_wheel(1);
+                    } else {
+                        flip_wheel(-1);
+                    }
+                }
+            }
+        })
+        .child(
+            when(
+                move || (h_loading.loading)(),
+                move || {
+                    let hm = h_load_muted.clone();
+                    view()
+                        .flex_1()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            text(move || tr("NovelLoading"))
+                                .text_sm()
+                                .text_color(move || hm.muted()),
+                        )
+                },
+            )
+            .otherwise(move || {
+                let h_err_check = h_body.clone();
+                let h_err_text = h_body.clone();
+                let h_surface = h_body.clone();
+                let curr_x = curr_x.clone();
+                let curr_opacity = curr_opacity.clone();
+                let prev_x = prev_x.clone();
+                let prev_opacity = prev_opacity.clone();
+                let cover_out_x = cover_out_x.clone();
+                let cover_out_opacity = cover_out_opacity.clone();
+                let flip_p_zone = flip_prev_btn.clone();
+                let flip_n_zone = flip_next_btn.clone();
+                let is_scroll_mode = is_scroll_mode.clone();
+
+                when(
+                    move || (h_err_check.error)().is_some(),
+                    move || {
+                        let he = h_err_text.clone();
+                        view()
+                            .flex_1()
+                            .items_center()
+                            .justify_center()
+                            .p_6()
+                            .child(
+                                text(move || (he.error)().unwrap_or_default())
+                                    .text_sm()
+                                    .text_color(move || theme().destructive),
+                            )
+                    },
+                )
+                .otherwise(move || {
+                    let h_scroll = h_surface.clone();
+                    let h_pag = h_surface.clone();
+                    let curr_x = curr_x.clone();
+                    let curr_opacity = curr_opacity.clone();
+                    let prev_x = prev_x.clone();
+                    let prev_opacity = prev_opacity.clone();
+                    let cover_out_x = cover_out_x.clone();
+                    let cover_out_opacity = cover_out_opacity.clone();
+                    let flip_p_zone = flip_p_zone.clone();
+                    let flip_n_zone = flip_n_zone.clone();
+
+                    when(is_scroll_mode.clone(), move || {
+                        novel_scroll_surface(
+                            h_scroll.clone(),
+                            effective_blocks,
+                            pages,
+                            page_idx,
+                            lightbox_src,
+                        )
+                    })
+                    .otherwise(move || {
+                        novel_paginated_surface(
+                            h_pag.clone(),
+                            pages,
+                            page_idx,
+                            effective_columns,
+                            prev_under_snap,
+                            prev_over_snap,
+                            curr_x.clone(),
+                            curr_opacity.clone(),
+                            prev_x.clone(),
+                            prev_opacity.clone(),
+                            cover_out_x.clone(),
+                            cover_out_opacity.clone(),
+                            lightbox_src,
+                            flip_p_zone.clone(),
+                            flip_n_zone.clone(),
+                        )
+                    })
+                })
+            }),
+        )
+        .child(novel_top_hud(win, h_top))
+        .child(novel_bottom_hud(
+            h_bottom.clone(),
+            pages,
+            page_idx,
+            effective_columns,
+            trigger_flip,
+        ))
+        .child({
+            let h_sb_act = h_bottom.clone();
+            let h_sb_vis = h_bottom.clone();
+            let h_sb_txt = h_bottom.clone();
+            let h_sb_col = h_bottom;
+            reader_status_bar(
+                Rc::new(move || (h_sb_act.is_active)()),
+                Rc::new(move || (h_sb_vis.show_status_bar)() && !(h_sb_vis.hud_visible)()),
+                Rc::new(move || {
+                    let chs = (h_sb_txt.chapters)();
+                    let ci = (h_sb_txt.chapter_index)();
+                    let ch_name = chs.get(ci).map(|c| c.name.as_str()).unwrap_or("");
+                    let total = pages.with(Vec::len);
+                    let cur = if total == 0 {
+                        0
+                    } else {
+                        (page_idx.get() + 1).min(total)
+                    };
+                    if ch_name.is_empty() {
+                        format!("{cur} / {total}")
+                    } else {
+                        format!("{ch_name}  ·  {cur} / {total}")
+                    }
+                }),
+                Rc::new(move || h_sb_col.muted()),
+            )
+        })
+        .child(illustration_lightbox(h_lightbox, lightbox_src))
+}

@@ -452,7 +452,7 @@ pub fn reader_window_controls(win: WindowRef) -> impl IntoElement {
     )
 }
 
-const BOLT_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>"#;
+const BOLT_ICON: &str = icons::BOLT_FILLED;
 
 /// Slim bottom status bar displayed when the reader HUD is hidden.
 ///
