@@ -2,11 +2,13 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use bento::ui::{icons, radius};
 use nsh_base::button;
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
+use nsh_core::LineHeight;
 
 use crate::hud::reader_focus_ring;
 use crate::i18n::tr;
@@ -14,12 +16,18 @@ use crate::novel::{NovelBlock, NovelColumns, NovelPageSlice};
 
 use super::{reader_safe_insets, NovelReaderHost, SpreadSnapshot};
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn novel_scroll_surface(
     host: NovelReaderHost,
     blocks: Memo<Vec<NovelBlock>>,
     pages: Memo<Vec<NovelPageSlice>>,
     page_idx: Signal<usize>,
     lightbox_src: Signal<Option<String>>,
+    scroll_ref: ElementRef,
+    scroll_viewport_h: Stored<f32>,
+    scroll_content_h: Stored<f32>,
+    pending_scroll_restore: Rc<Cell<bool>>,
+    suppress_scroll_until: Rc<Cell<Option<Instant>>>,
 ) -> impl IntoElement {
     let h_hud = host.clone();
     let h_vpad_top = host.clone();
@@ -29,10 +37,51 @@ pub(super) fn novel_scroll_surface(
     let h_scroll = host.clone();
     let h_dyn = host;
 
+    let try_restore_scroll = {
+        let scroll_ref = scroll_ref.clone();
+        let pending = Rc::clone(&pending_scroll_restore);
+        let suppress = Rc::clone(&suppress_scroll_until);
+        move || {
+            if !pending.get() {
+                return;
+            }
+            let max_scroll = (scroll_content_h.get() - scroll_viewport_h.get()).max(0.0);
+            if max_scroll <= 1.0 {
+                return;
+            }
+            let total = pages.with_untracked(Vec::len);
+            if total <= 1 {
+                pending.set(false);
+                return;
+            }
+            let target = page_idx.get_untracked().min(total - 1);
+            let ratio = (target as f32 / (total - 1) as f32).clamp(0.0, 1.0);
+            pending.set(false);
+            suppress.set(Some(Instant::now() + Duration::from_millis(80)));
+            scroll_ref.scroll_to(point(px(0.0), px(ratio * max_scroll)), false);
+        }
+    };
+    let restore_on_vp = try_restore_scroll.clone();
+    let restore_on_content = try_restore_scroll;
+    let suppress_on_scroll = Rc::clone(&suppress_scroll_until);
+
     scroll()
+        .element_ref(&scroll_ref)
         .flex_1()
         .h_full()
+        .on_layout(move |b: &Bounds<Points>| {
+            scroll_viewport_h.replace(b.size.height.0);
+            restore_on_vp();
+        })
         .on_scroll(move |e: &ScrollEvent| {
+            scroll_viewport_h.replace(e.size.height.0);
+            scroll_content_h.replace(e.content_size.height.0);
+            if suppress_on_scroll
+                .get()
+                .is_some_and(|until| Instant::now() < until)
+            {
+                return;
+            }
             let max_scroll = (e.content_size.height.0 - e.size.height.0).max(0.0);
             if max_scroll <= 1.0 {
                 return;
@@ -55,6 +104,10 @@ pub(super) fn novel_scroll_surface(
             view()
                 .w_full()
                 .items_center()
+                .on_layout(move |b: &Bounds<Points>| {
+                    scroll_content_h.replace(b.size.height.0);
+                    restore_on_content();
+                })
                 .pt(move || {
                     px(reader_safe_insets().top + (h_vpad_top.settings)().vertical_padding as f32)
                 })
@@ -495,10 +548,16 @@ fn render_novel_block(
     match block {
         NovelBlock::Heading { text: heading, .. } => {
             let h_fs = host.clone();
+            let h_lh = host.clone();
             let h_fg = host;
             let fs = move || px((h_fs.settings)().font_size as f32 * 1.28);
+            let lh = move || {
+                let s = (h_lh.settings)();
+                px(s.font_size as f32 * (s.line_height_pct as f32 / 100.0) * 1.25)
+            };
             text(heading)
                 .text_size(fs)
+                .line_height(lh)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(move || h_fg.fg())
                 .pb_2()
@@ -514,10 +573,7 @@ fn render_novel_block(
             let h_lh = host.clone();
             let h_fg = host;
             let fs = move || px((h_fs.settings)().font_size as f32);
-            let lh = move || {
-                let s = (h_lh.settings)();
-                px(s.font_size as f32 * (s.line_height_pct as f32 / 100.0))
-            };
+            let lh = move || LineHeight::Multiple((h_lh.settings)().line_height_pct as f32 / 100.0);
             text(display)
                 .text_size(fs)
                 .line_height(lh)

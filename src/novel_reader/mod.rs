@@ -7,19 +7,21 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use bento::motion::{is_reduced_motion, NAVIGATION_MS};
 use bento::shell::{is_window_fullscreen, set_window_fullscreen, toggle_window_fullscreen};
-use bento::ui::{color, MOTION_BASE_MS};
+use bento::ui::color;
 use nsh_base::theme;
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::element::ImageSrc;
 use nsh_core::keymap::When;
+use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
 
 use crate::hud::reader_status_bar;
 use crate::i18n::tr;
-use crate::models::{NovelReaderSettings, ReaderChapterInfo};
+use crate::models::{NovelReaderSettings, ReaderChapterInfo, ReaderImageHooks};
 use crate::novel::{
-    align_page_for_columns, convert_blocks, find_page_for_offset, paginate_blocks_with_margins,
+    align_page_for_columns, convert_blocks, find_page_for_offset, paginate_blocks_with_reserve,
     NovelBlock, NovelColumns, NovelPageMode, NovelPageSlice, NovelThemePreset,
 };
 
@@ -110,9 +112,57 @@ pub(super) fn reader_safe_insets() -> bento::shell::SafeInsets {
 
 /// Immersive novel reader screen with page-flip animations.
 pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
+    novel_reader_screen_with_hooks(win, host, ReaderImageHooks::default())
+}
+
+/// Immersive novel reader screen wired with optional §06 lifecycle & image-budget hooks.
+pub fn novel_reader_screen_with_hooks(
+    win: WindowRef,
+    host: NovelReaderHost,
+    hooks: ReaderImageHooks,
+) -> impl IntoElement {
     let viewport_size = signal((960.0_f32, 680.0_f32));
     let page_idx = signal(0usize);
     let lightbox_src = signal(Option::<String>::None);
+    let scroll_ref = element_ref();
+    let scroll_viewport_h = stored(0.0_f32);
+    let scroll_content_h = stored(0.0_f32);
+    let pending_scroll_restore = Rc::new(Cell::new(false));
+    let suppress_scroll_until: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
+
+    // §06 image/lifecycle hooks: cancel chapter work on switch/unmount & pause on background.
+    let h_life_act = host.clone();
+    let prefetch_paused = computed(move || {
+        !(h_life_act.is_active)() || lifecycle() == Lifecycle::Background
+    });
+    if let Some(on_ch) = hooks.on_chapter_change.clone() {
+        let h_ch_hook = host.clone();
+        let on_ch_clean = Rc::clone(&on_ch);
+        effect(move || {
+            let idx = (h_ch_hook.chapter_index)();
+            on_ch(idx);
+        });
+        let h_ch_drop = host.clone();
+        cleanup(move || on_ch_clean(untracked(|| (h_ch_drop.chapter_index)())));
+    }
+    if hooks.on_prefetch_paused.is_some() || hooks.on_background_trim.is_some() {
+        let on_pause = hooks.on_prefetch_paused.clone();
+        let on_trim = hooks.on_background_trim;
+        let was_paused = Cell::new(false);
+        effect(move || {
+            let paused = prefetch_paused.get();
+            if let Some(cb) = &on_pause {
+                cb(paused);
+            }
+            if paused && !was_paused.replace(true) {
+                if let Some(trim) = &on_trim {
+                    trim();
+                }
+            } else if !paused {
+                was_paused.set(false);
+            }
+        });
+    }
 
     let curr_x = animated_value(0.0);
     let curr_opacity = animated_value(1.0);
@@ -155,7 +205,16 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
         let usable_vw = (vw - insets.left - insets.right).max(200.0);
         let usable_vh = (vh - insets.top - insets.bottom).max(200.0);
         let cols = effective_columns.get();
-        paginate_blocks_with_margins(
+        let bottom_reserve = if (h_pages.show_status_bar)() {
+            if bento::shell::is_mobile_platform() {
+                30.0
+            } else {
+                24.0
+            }
+        } else {
+            4.0
+        };
+        paginate_blocks_with_reserve(
             &blocks,
             usable_vw,
             usable_vh,
@@ -164,17 +223,23 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
             s.paragraph_spacing as f32,
             s.padding as f32,
             s.vertical_padding as f32,
+            bottom_reserve,
             cols,
         )
     });
 
     let h_align = host.clone();
+    let scroll_ref_align = scroll_ref.clone();
+    let pending_restore_align = Rc::clone(&pending_scroll_restore);
+    let suppress_align = Rc::clone(&suppress_scroll_until);
     effect(move || {
         let list = pages.get();
         let cols = effective_columns.get();
+        let is_scroll = (h_align.settings)().page_mode == NovelPageMode::Scroll;
         let offset = untracked(|| (h_align.char_offset)());
         if list.is_empty() {
             page_idx.set(0);
+            pending_restore_align.set(false);
             return;
         }
         let target = align_page_for_columns(find_page_for_offset(&list, offset), cols, list.len());
@@ -183,6 +248,17 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
             if let Some(slice) = list.get(target) {
                 (h_align.set_char_offset)(slice.start_char_offset);
             }
+        }
+        if is_scroll {
+            pending_restore_align.set(true);
+            let max_scroll = (scroll_content_h.get() - scroll_viewport_h.get()).max(0.0);
+            if max_scroll > 1.0 && list.len() > 1 {
+                let ratio = (target as f32 / (list.len() - 1) as f32).clamp(0.0, 1.0);
+                suppress_align.set(Some(Instant::now() + Duration::from_millis(80)));
+                scroll_ref_align.scroll_to(point(px(0.0), px(ratio * max_scroll)), false);
+            }
+        } else {
+            pending_restore_align.set(false);
         }
     });
 
@@ -235,7 +311,7 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
             }
 
             let mode = (h_flip.settings)().page_mode;
-            let instant = mode == NovelPageMode::Scroll || reduce_motion();
+            let instant = mode == NovelPageMode::Scroll || is_reduced_motion();
             let (vw, _) = viewport_size.get_untracked();
             let dist = vw.max(360.0);
 
@@ -266,11 +342,11 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
                     prev_under_snap.set(snap);
                     prev_x.set(0.0);
                     prev_opacity.set(1.0);
-                    let _ = prev_x.timing(-d * dist, MOTION_BASE_MS, Easing::EaseOut);
+                    let _ = prev_x.timing(-d * dist, NAVIGATION_MS, Easing::EaseOut);
 
                     curr_x.set(d * dist);
                     curr_opacity.set(1.0);
-                    Some(curr_x.timing(0.0, MOTION_BASE_MS, Easing::EaseOut))
+                    Some(curr_x.timing(0.0, NAVIGATION_MS, Easing::EaseOut))
                 }
                 NovelPageMode::Cover => {
                     if dir > 0 {
@@ -443,6 +519,7 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
     let h_lightbox = host;
 
     view()
+        .test_id("novel-reader-canvas")
         .flex_1()
         .h_full()
         .relative()
@@ -515,6 +592,9 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
                 let h_err_check = h_body.clone();
                 let h_err_text = h_body.clone();
                 let h_surface = h_body.clone();
+                let scroll_ref_body = scroll_ref.clone();
+                let pending_body = Rc::clone(&pending_scroll_restore);
+                let suppress_body = Rc::clone(&suppress_scroll_until);
                 let curr_x = curr_x.clone();
                 let curr_opacity = curr_opacity.clone();
                 let prev_x = prev_x.clone();
@@ -553,6 +633,9 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
                     let flip_p_zone = flip_p_zone.clone();
                     let flip_n_zone = flip_n_zone.clone();
 
+                    let scroll_ref_surface = scroll_ref_body.clone();
+                    let pending_restore_surface = Rc::clone(&pending_body);
+                    let suppress_surface = Rc::clone(&suppress_body);
                     when(is_scroll_mode.clone(), move || {
                         novel_scroll_surface(
                             h_scroll.clone(),
@@ -560,6 +643,11 @@ pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoEl
                             pages,
                             page_idx,
                             lightbox_src,
+                            scroll_ref_surface.clone(),
+                            scroll_viewport_h,
+                            scroll_content_h,
+                            Rc::clone(&pending_restore_surface),
+                            Rc::clone(&suppress_surface),
                         )
                     })
                     .otherwise(move || {

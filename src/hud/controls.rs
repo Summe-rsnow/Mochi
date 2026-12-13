@@ -2,11 +2,15 @@
 
 use std::rc::Rc;
 
+use bento::motion::{
+    effective_duration_for, effective_scale, MotionToken, OVERLAY_SHIFT_PT, PRESS_ICON_SCALE,
+    PRESS_SCALE,
+};
 use bento::shell::{
     effective_safe_insets, is_mobile_platform, is_window_fullscreen, set_window_fullscreen,
     toggle_window_fullscreen,
 };
-use bento::ui::{icons, radius, MOTION_FAST_MS};
+use bento::ui::{icons, radius};
 use nsh_base::{button, switch, theme};
 use nsh_core::element::desktop::{title_bar, WindowRef};
 use nsh_core::element::{AnyElement, ImageSrc, StyleRefinement};
@@ -15,8 +19,8 @@ use nsh_core::prelude::*;
 use crate::i18n::tr;
 
 use super::{
-    reader_color, reader_dark, reader_focus_ring, reader_hint_tooltip, reader_svg_icon,
-    reader_window_controls,
+    bind_reader_overlay_entrance, reader_color, reader_dark, reader_focus_ring,
+    reader_hint_tooltip, reader_svg_icon, reader_window_controls,
 };
 
 /// Segmented control container styled for dark reader popovers.
@@ -62,9 +66,9 @@ pub fn reader_segmented_item(
                 }
             })
         })
-        .active(|s| s.scale(move || if reduce_motion() { 1.0_f32 } else { 0.97_f32 }))
+        .active(|s| s.scale(move || effective_scale(PRESS_SCALE)))
         .transition_transform()
-        .duration(move || if reduce_motion() { 0.0 } else { MOTION_FAST_MS })
+        .duration(move || effective_duration_for(MotionToken::Press))
         .focus_visible(reader_focus_ring)
         .child(text(label).text_xs().style_with(move |s| {
             if a4() {
@@ -101,7 +105,7 @@ pub fn reader_toggle_switch<M>(
                 .px(px(2.0))
                 .justify_center()
                 .transition_colors()
-                .duration(move || if reduce_motion() { 0.0 } else { MOTION_FAST_MS })
+                .duration(move || effective_duration_for(MotionToken::Selection))
                 .checked(|c| {
                     c.bg(move || reader_dark(theme().primary))
                         .border_color(move || reader_dark(theme().primary))
@@ -112,7 +116,7 @@ pub fn reader_toggle_switch<M>(
                 .rounded_full()
                 .bg(move || reader_color("reader-overlay-foreground"))
                 .transition_transform()
-                .duration(move || if reduce_motion() { 0.0 } else { MOTION_FAST_MS })
+                .duration(move || effective_duration_for(MotionToken::Selection))
                 .checked(|c| {
                     c.translate_x(px(16.0))
                         .bg(move || reader_dark(theme().primary_foreground))
@@ -120,13 +124,12 @@ pub fn reader_toggle_switch<M>(
         })
 }
 
-/// Standard icon button (32×32 desktop, 44×44 mobile) with tooltip for reader HUD toolbars.
-pub fn reader_icon_button<M, L, T>(
-    markup: &'static str,
+fn reader_icon_button_shell<M, L, T>(
     a11y_label: impl nsh_core::element::IntoProp<Option<SharedString>, M>,
     tooltip_label: L,
     disabled: impl Fn() -> bool + Clone + 'static,
     on_press: impl Fn() + 'static,
+    icon: impl IntoElement,
 ) -> impl IntoElement
 where
     L: Fn() -> T + 'static,
@@ -134,7 +137,6 @@ where
 {
     let is_mobile = is_mobile_platform();
     let btn_sz = if is_mobile { 44.0 } else { 32.0 };
-    let icon_sz = if is_mobile { 18.0 } else { 16.0 };
     let tip = move || -> SharedString { tooltip_label().into() };
     let mut wrap = view().window_drag(false).flex_shrink_0();
     if !is_mobile {
@@ -151,14 +153,36 @@ where
             .justify_center()
             .rounded(radius)
             .transition_transform()
-            .duration(move || if reduce_motion() { 0.0 } else { MOTION_FAST_MS })
-            .active(|s| s.scale(move || if reduce_motion() { 1.0_f32 } else { 0.95_f32 }))
+            .duration(move || effective_duration_for(MotionToken::Press))
+            .active(|s| s.scale(move || effective_scale(PRESS_ICON_SCALE)))
             .focus_visible(reader_focus_ring)
             .disabled_style(|s| s.opacity(0.35))
             .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
-            .child(reader_svg_icon(markup, icon_sz, move || {
-                reader_color("reader-overlay-foreground")
-            })),
+            .child(icon),
+    )
+}
+
+/// Standard icon button (32×32 desktop, 44×44 mobile) with tooltip for reader HUD toolbars.
+pub fn reader_icon_button<M, L, T>(
+    markup: &'static str,
+    a11y_label: impl nsh_core::element::IntoProp<Option<SharedString>, M>,
+    tooltip_label: L,
+    disabled: impl Fn() -> bool + Clone + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement
+where
+    L: Fn() -> T + 'static,
+    T: Into<SharedString>,
+{
+    let icon_sz = if is_mobile_platform() { 18.0 } else { 16.0 };
+    reader_icon_button_shell(
+        a11y_label,
+        tooltip_label,
+        disabled,
+        on_press,
+        reader_svg_icon(markup, icon_sz, move || {
+            reader_color("reader-overlay-foreground")
+        }),
     )
 }
 
@@ -173,33 +197,15 @@ where
     L: Fn() -> T + 'static,
     T: Into<SharedString>,
 {
-    let is_mobile = is_mobile_platform();
-    let btn_sz = if is_mobile { 44.0 } else { 32.0 };
-    let icon_sz = if is_mobile { 18.0 } else { 16.0 };
-    let tip = move || -> SharedString { tooltip_label().into() };
-    let mut wrap = view().window_drag(false).flex_shrink_0();
-    if !is_mobile {
-        wrap = wrap.tooltip(reader_hint_tooltip(tip));
-    }
-    wrap.child(
-        button()
-            .on_press(on_press)
-            .accessibility_label(a11y_label)
-            .w(px(btn_sz))
-            .h(px(btn_sz))
-            .items_center()
-            .justify_center()
-            .rounded(radius)
-            .transition_transform()
-            .duration(move || if reduce_motion() { 0.0 } else { MOTION_FAST_MS })
-            .active(|s| s.scale(move || if reduce_motion() { 1.0_f32 } else { 0.95_f32 }))
-            .focus_visible(reader_focus_ring)
-            .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
-            .child(
-                svg(move || ImageSrc::svg_markup(markup()))
-                    .size(px(icon_sz))
-                    .text_color(move || reader_color("reader-overlay-foreground")),
-            ),
+    let icon_sz = if is_mobile_platform() { 18.0 } else { 16.0 };
+    reader_icon_button_shell(
+        a11y_label,
+        tooltip_label,
+        || false,
+        on_press,
+        svg(move || ImageSrc::svg_markup(markup()))
+            .size(px(icon_sz))
+            .text_color(move || reader_color("reader-overlay-foreground")),
     )
 }
 
@@ -342,10 +348,5 @@ pub fn reader_top_bar(
                 )),
         );
 
-    if reduce_motion() {
-        bar
-    } else {
-        let enter = motion().entering(MotionPreset::FadeInDown);
-        bar.bind_motion(&enter)
-    }
+    bind_reader_overlay_entrance(bar, -OVERLAY_SHIFT_PT)
 }

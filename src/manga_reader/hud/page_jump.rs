@@ -1,14 +1,18 @@
 //! Page indicator pill trigger and page-jump input popover for the manga reader.
 
+use bento::motion::{
+    effective_duration_for, effective_scale, is_reduced_motion, MotionToken, PRESS_ICON_SCALE,
+    PRESS_SCALE,
+};
 use bento::shell::is_mobile_platform;
-use bento::ui::{icons, radius, MOTION_FAST_MS, MOTION_INSTANT_MS};
+use bento::ui::icons;
 use nsh_base::{button, input, theme, PopoverEvent};
 use nsh_core::element::StyleRefinement;
 use nsh_core::prelude::*;
 
 use crate::hud::{
-    reader_color, reader_dark, reader_focus_ring, reader_hint_tooltip, reader_styled_popover,
-    reader_svg_icon,
+    reader_color, reader_dark, reader_focus_ring, reader_hint_tooltip, reader_popover_surface,
+    reader_styled_popover, reader_svg_icon,
 };
 use crate::i18n::tr;
 
@@ -44,8 +48,8 @@ pub(super) fn page_jump_popover(
         .justify_center()
         .rounded_full()
         .transition_transform()
-        .duration(move || if reduce_motion() { 0.0 } else { MOTION_FAST_MS })
-        .active(|s| s.scale(move || if reduce_motion() { 1.0_f32 } else { 0.97_f32 }))
+        .duration(move || effective_duration_for(MotionToken::Press))
+        .active(|s| s.scale(move || effective_scale(PRESS_SCALE)))
         .focus_visible(reader_focus_ring)
         .disabled_style(|s| s.opacity(0.45))
         .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
@@ -89,7 +93,7 @@ pub(super) fn page_jump_popover(
                 target as u32,
                 percentage(0.0),
                 px(0.0),
-                !reduce_motion(),
+                !is_reduced_motion(),
             );
         }
     };
@@ -123,17 +127,7 @@ pub(super) fn page_jump_popover(
             .placement(Placement::Top)
             .align(Align::Center)
             .offset(px(8.0))
-            .popup_style(|s| {
-                s.p_2()
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(move || reader_color("reader-overlay-border"))
-                    .bg(move || reader_color("reader-overlay"))
-                    .text_color(move || reader_color("reader-overlay-foreground"))
-                    .shadow_lg()
-                    .transition_all()
-                    .duration(move || if reduce_motion() { 0.0 } else { MOTION_INSTANT_MS })
-            })
+            .popup_style(|s| reader_popover_surface(s).p_2())
             .trigger(trigger)
             .child(
                 view()
@@ -215,13 +209,9 @@ pub(super) fn page_jump_popover(
                                 .bg(move || reader_dark(theme().primary))
                                 .hover(|s| s.opacity(0.9))
                                 .transition_transform()
-                                .duration(move || {
-                                    if reduce_motion() { 0.0 } else { MOTION_FAST_MS }
-                                })
+                                .duration(move || effective_duration_for(MotionToken::Press))
                                 .active(|s| {
-                                    s.scale(move || {
-                                        if reduce_motion() { 1.0_f32 } else { 0.95_f32 }
-                                    })
+                                    s.scale(move || effective_scale(PRESS_ICON_SCALE))
                                 })
                                 .focus_visible(reader_focus_ring)
                                 .child(reader_svg_icon(icons::CHECK, 14.0, move || {

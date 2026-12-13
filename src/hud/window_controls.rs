@@ -1,6 +1,7 @@
 //! Window caption controls and frameless reader chrome switcher.
 
-use bento::ui::{icons, radius, MOTION_FAST_MS};
+use bento::motion::{effective_duration_for, MotionToken};
+use bento::ui::{icons, radius};
 use nsh_base::{button, theme};
 use nsh_core::desktop::{
     TitleBarOptions, TitleBarStyle, WindowAttributes, WindowControl, WindowFrame,
@@ -93,9 +94,8 @@ where
         .w(px(32.0))
         .h(px(32.0))
         .rounded(radius)
-        .transition_all()
-        .duration(move || if reduce_motion() { 0.0 } else { MOTION_FAST_MS })
-        .active(|s| s.scale(move || if reduce_motion() { 1.0_f32 } else { 0.95_f32 }))
+        .transition_colors()
+        .duration(move || effective_duration_for(MotionToken::Hover))
         .focus_visible(reader_focus_ring)
         .hover(move |s| {
             if destructive_hover {

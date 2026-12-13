@@ -6,16 +6,18 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use bento::motion::{drag_release_spring, is_reduced_motion};
 use bento::shell::{is_window_fullscreen, set_window_fullscreen, toggle_window_fullscreen};
 use bento::ui::icons;
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::element::ImageSrc;
 use nsh_core::keymap::When;
+use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
 
 use crate::hud::{reader_color, reader_status_bar, reader_svg_icon};
 use crate::i18n::tr;
-use crate::models::{FitMode, PageLayout, ReaderChapterInfo, ReadingMode};
+use crate::models::{FitMode, PageLayout, ReaderChapterInfo, ReaderImageHooks, ReadingMode};
 
 
 mod hud;
@@ -136,6 +138,15 @@ pub(super) fn reader_safe_insets() -> bento::shell::SafeInsets {
 
 /// Full-bleed immersive comic/manga reader supporting Scroll & PageFlip modes.
 pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoElement {
+    manga_reader_screen_with_hooks(win, host, ReaderImageHooks::default())
+}
+
+/// Full-bleed immersive comic/manga reader wired with optional §06 lifecycle & image-budget hooks.
+pub fn manga_reader_screen_with_hooks(
+    win: WindowRef,
+    host: MangaReaderHost,
+    hooks: ReaderImageHooks,
+) -> impl IntoElement {
     let viewport = signal((960.0_f32, 700.0_f32));
     let zoom = signal(1.0_f32);
     let pan = signal((0.0_f32, 0.0_f32));
@@ -153,6 +164,48 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
     let wheel_prev_ready = signal(false);
     let wheel_overscroll_ready = signal(false);
     let last_wheel_turn: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
+
+    // §06 image/lifecycle hooks: cancel stale chapter decodes, pause prefetch & trim on background.
+    let h_pf_act = host.clone();
+    let prefetch_paused = computed(move || {
+        !(h_pf_act.is_active)() || lifecycle() == Lifecycle::Background
+    });
+    if let Some(on_ch) = hooks.on_chapter_change.clone() {
+        let h_ch_hook = host.clone();
+        let on_ch_clean = Rc::clone(&on_ch);
+        effect(move || {
+            let idx = (h_ch_hook.chapter_index)();
+            on_ch(idx);
+        });
+        let h_ch_drop = host.clone();
+        cleanup(move || on_ch_clean(untracked(|| (h_ch_drop.chapter_index)())));
+    }
+    if hooks.on_prefetch_paused.is_some() || hooks.on_background_trim.is_some() {
+        let on_pause = hooks.on_prefetch_paused.clone();
+        let on_trim = hooks.on_background_trim.clone();
+        let was_paused = Cell::new(false);
+        effect(move || {
+            let paused = prefetch_paused.get();
+            if let Some(cb) = &on_pause {
+                cb(paused);
+            }
+            if paused && !was_paused.replace(true) {
+                if let Some(trim) = &on_trim {
+                    trim();
+                }
+            } else if !paused {
+                was_paused.set(false);
+            }
+        });
+    }
+    let prioritize_visible = hooks.prioritize_visible;
+
+    let pull_reduced = raw_pull_y.clone();
+    effect(move || {
+        if is_reduced_motion() {
+            pull_reduced.set(0.0);
+        }
+    });
 
     let h_imgs_memo = host.clone();
     let images_memo = computed(move || (h_imgs_memo.images)());
@@ -239,7 +292,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                     let step = (viewport.get_untracked().1 * 0.35).max(160.0);
                     let next = (scroll_offset_y.get() - step).max(0.0);
                     scroll_offset_y.replace(next);
-                    list_left.scroll_to(point(px(0.0), px(next)), !reduce_motion());
+                    list_left.scroll_to(point(px(0.0), px(next)), !is_reduced_motion());
                 } else {
                     (h_left.prev_page)();
                 }
@@ -252,7 +305,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                     let step = (viewport.get_untracked().1 * 0.35).max(160.0);
                     let next = scroll_offset_y.get() + step;
                     scroll_offset_y.replace(next);
-                    list_right.scroll_to(point(px(0.0), px(next)), !reduce_motion());
+                    list_right.scroll_to(point(px(0.0), px(next)), !is_reduced_motion());
                 } else {
                     (h_right.next_page)();
                 }
@@ -265,7 +318,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                     let step = (viewport.get_untracked().1 * 0.35).max(160.0);
                     let next = (scroll_offset_y.get() - step).max(0.0);
                     scroll_offset_y.replace(next);
-                    list_up.scroll_to(point(px(0.0), px(next)), !reduce_motion());
+                    list_up.scroll_to(point(px(0.0), px(next)), !is_reduced_motion());
                 } else {
                     (h_up.prev_page)();
                 }
@@ -278,7 +331,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                     let step = (viewport.get_untracked().1 * 0.35).max(160.0);
                     let next = scroll_offset_y.get() + step;
                     scroll_offset_y.replace(next);
-                    list_down.scroll_to(point(px(0.0), px(next)), !reduce_motion());
+                    list_down.scroll_to(point(px(0.0), px(next)), !is_reduced_motion());
                 } else {
                     (h_down.next_page)();
                 }
@@ -291,7 +344,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                     let step = (viewport.get_untracked().1 * 0.85).max(320.0);
                     let next = scroll_offset_y.get() + step;
                     scroll_offset_y.replace(next);
-                    list_space.scroll_to(point(px(0.0), px(next)), !reduce_motion());
+                    list_space.scroll_to(point(px(0.0), px(next)), !is_reduced_motion());
                 } else {
                     (h_space.next_page)();
                 }
@@ -403,7 +456,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                 last_wheel_overscroll.set(Some(now));
                 wheel_overscroll.set(acc);
                 wheel_prev_ready.set(false);
-                if !reduce_motion() {
+                if !is_reduced_motion() {
                     pull_wheel.set(-(acc * 1.1).min(240.0));
                 }
                 wheel_overscroll_ready.set(acc >= 140.0);
@@ -412,10 +465,10 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                 if acc >= 220.0 {
                     wheel_overscroll.set(0.0);
                     wheel_overscroll_ready.set(false);
-                    if reduce_motion() {
+                    if is_reduced_motion() {
                         pull_wheel.set(0.0);
                     } else {
-                        pull_wheel.spring(0.0, Spring::new(260.0).damping_ratio(0.88));
+                        pull_wheel.spring(0.0, drag_release_spring());
                     }
                     let hn = h_wheel.clone();
                     spawn(async move {
@@ -431,10 +484,10 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                             acc_rc.set(0.0);
                             wheel_prev_ready.set(false);
                             wheel_overscroll_ready.set(false);
-                            if reduce_motion() {
+                            if is_reduced_motion() {
                                 pw.set(0.0);
                             } else {
-                                pw.spring(0.0, Spring::new(260.0).damping_ratio(0.88));
+                                pw.spring(0.0, drag_release_spring());
                             }
                         }
                     });
@@ -456,7 +509,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                 last_wheel_overscroll.set(Some(now));
                 wheel_overscroll.set(-mag);
                 wheel_overscroll_ready.set(false);
-                if !reduce_motion() {
+                if !is_reduced_motion() {
                     pull_wheel.set((mag * 1.1).min(240.0));
                 }
                 wheel_prev_ready.set(mag >= 140.0);
@@ -465,10 +518,10 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                 if mag >= 220.0 {
                     wheel_overscroll.set(0.0);
                     wheel_prev_ready.set(false);
-                    if reduce_motion() {
+                    if is_reduced_motion() {
                         pull_wheel.set(0.0);
                     } else {
-                        pull_wheel.spring(0.0, Spring::new(260.0).damping_ratio(0.88));
+                        pull_wheel.spring(0.0, drag_release_spring());
                     }
                     let hp = h_wheel.clone();
                     spawn(async move {
@@ -484,10 +537,10 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                             acc_rc.set(0.0);
                             wheel_prev_ready.set(false);
                             wheel_overscroll_ready.set(false);
-                            if reduce_motion() {
+                            if is_reduced_motion() {
                                 pw.set(0.0);
                             } else {
-                                pw.spring(0.0, Spring::new(260.0).damping_ratio(0.88));
+                                pw.spring(0.0, drag_release_spring());
                             }
                         }
                     });
@@ -498,15 +551,16 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                 wheel_overscroll.set(0.0);
                 wheel_prev_ready.set(false);
                 wheel_overscroll_ready.set(false);
-                if reduce_motion() {
+                if is_reduced_motion() {
                     pull_wheel.set(0.0);
                 } else {
-                    pull_wheel.spring(0.0, Spring::new(260.0).damping_ratio(0.88));
+                    pull_wheel.spring(0.0, drag_release_spring());
                 }
             }
         })
         .child(
             view()
+                .test_id("reader-manga-body")
                 .flex_1()
                 .w_full()
                 .min_h(px(0.0))
@@ -530,7 +584,10 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                                         .size(px(28.0))
                                         .items_center()
                                         .justify_center()
-                                        .style_when(|| !reduce_motion(), |s| s.animate_spin())
+                                        .style_when(
+                                            move || !is_reduced_motion() && !prefetch_paused.get(),
+                                            |s| s.animate_spin(),
+                                        )
                                         .child(reader_svg_icon(icons::REFRESH, 22.0, move || {
                                             reader_color("reader-overlay-muted")
                                         })),
@@ -549,6 +606,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                         let at_top_outer = Rc::clone(&at_top_scroll);
                         let at_bot_outer = Rc::clone(&at_bottom_scroll);
                         let pull_outer = pull_scroll.clone();
+                        let prio_outer = prioritize_visible.clone();
                         when(
                             move || image_count_memo.get() == 0,
                             move || {
@@ -579,6 +637,7 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                             let at_top_sc = Rc::clone(&at_top_outer);
                             let at_bot_sc = Rc::clone(&at_bot_outer);
                             let pull_sc = pull_outer.clone();
+                            let prio_sc = prio_outer.clone();
                             when(
                                 move || h_is_sc.is_scroll(),
                                 move || {
@@ -588,7 +647,8 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                                     let at_top_inner = Rc::clone(&at_top_sc);
                                     let at_bot_inner = Rc::clone(&at_bot_sc);
                                     let pull_inner = pull_sc.clone();
-                                    // Key scroll_reader_view per chapter so NSH mounts a fresh VirtualList
+                                    let prio_inner = prio_sc.clone();
+                                    // Key scroll_reader_view per chapter so NSH mounts a fresh List
                                     // instead of reconciling in place with the previous chapter's scroll offset.
                                     dynamic(move || {
                                         let ch_idx = (h_ch_key.chapter_index)();
@@ -610,6 +670,8 @@ pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoEl
                                                 pull_inner.clone(),
                                                 wheel_prev_ready,
                                                 wheel_overscroll_ready,
+                                                prefetch_paused,
+                                                prio_inner.clone(),
                                             ))
                                             .into_element()
                                     })

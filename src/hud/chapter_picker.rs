@@ -4,7 +4,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bento::bento_locale;
-use bento::ui::{icons, radius, MOTION_FAST_MS, MOTION_INSTANT_MS};
+use bento::motion::{effective_duration_for, effective_scale, MotionToken, PRESS_SCALE};
+use bento::ui::{icons, radius};
 use nsh_base::{button, theme, PopoverEvent};
 use nsh_core::prelude::*;
 
@@ -12,7 +13,8 @@ use crate::i18n::{pages_count, tr};
 use crate::models::ReaderChapterInfo;
 
 use super::{
-    reader_color, reader_dark, reader_focus_ring, reader_styled_popover, reader_svg_icon,
+    reader_color, reader_dark, reader_focus_ring, reader_popover_surface, reader_styled_popover,
+    reader_svg_icon,
 };
 
 /// Unified chapter / volume selector popover shared by both manga and novel readers.
@@ -38,8 +40,8 @@ pub fn reader_chapter_picker(
         .border_color(move || reader_color("reader-overlay-border"))
         .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
         .transition_transform()
-        .duration(move || if reduce_motion() { 0.0 } else { MOTION_FAST_MS })
-        .active(|s| s.scale(move || if reduce_motion() { 1.0_f32 } else { 0.97_f32 }))
+        .duration(move || effective_duration_for(MotionToken::Press))
+        .active(|s| s.scale(move || effective_scale(PRESS_SCALE)))
         .focus_visible(reader_focus_ring)
         .child(
             text(move || {
@@ -111,18 +113,7 @@ pub fn reader_chapter_picker(
             })
             .placement(Placement::Bottom)
             .align(Align::Center)
-            .popup_style(|s| {
-                s.w(px(280.0))
-                    .p_2()
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(move || reader_color("reader-overlay-border"))
-                    .bg(move || reader_color("reader-overlay"))
-                    .text_color(move || reader_color("reader-overlay-foreground"))
-                    .shadow_lg()
-                    .transition_all()
-                    .duration(move || if reduce_motion() { 0.0 } else { MOTION_INSTANT_MS })
-            })
+            .popup_style(|s| reader_popover_surface(s).w(px(280.0)).p_2())
             .trigger(trigger)
             .child(
                 view()
@@ -136,7 +127,7 @@ pub fn reader_chapter_picker(
                             .text_color(move || reader_color("reader-overlay-muted")),
                     )
                     .child(
-                        virtual_list(
+                        list(
                             move || chs_memo.with(Vec::len),
                             move |at| {
                                 let idx_fn = Rc::clone(&idx_item);

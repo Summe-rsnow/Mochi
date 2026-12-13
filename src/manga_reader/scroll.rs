@@ -4,6 +4,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use bento::motion::{
+    drag_release_spring, effective_duration_for, effective_scale, is_reduced_motion, MotionToken,
+    PRESS_SCALE,
+};
 use bento::ui::{icons, radius};
 use nsh_base::{button, theme};
 use nsh_core::prelude::*;
@@ -16,6 +20,41 @@ use crate::models::FitMode;
 use super::{
     fit_height_for_scroll, fit_max_width_for_scroll, fit_width_for_scroll, MangaReaderHost,
 };
+
+fn dispatch_page_requests(
+    host: &MangaReaderHost,
+    images_memo: Memo<Vec<String>>,
+    first: usize,
+    last: usize,
+    prefetch_paused: Memo<bool>,
+    prioritize_visible: &Option<Rc<dyn Fn(&[usize])>>,
+) {
+    images_memo.with_untracked(|imgs| {
+        if imgs.is_empty() {
+            return;
+        }
+        let clamped_first = first.min(imgs.len() - 1);
+        let clamped_last = last.min(imgs.len() - 1).max(clamped_first);
+        if let Some(prio) = prioritize_visible {
+            let visible: Vec<usize> = (clamped_first..=clamped_last).collect();
+            prio(&visible);
+        }
+        // Foreground visible pages always request before prefetch window.
+        for path in imgs
+            .iter()
+            .take(clamped_last + 1)
+            .skip(clamped_first)
+        {
+            (host.request_image)(path);
+        }
+        if !prefetch_paused.get_untracked() && clamped_last + 1 < imgs.len() {
+            let end = (clamped_last + 4).min(imgs.len() - 1);
+            for path in imgs.iter().take(end + 1).skip(clamped_last + 1) {
+                (host.request_image)(path);
+            }
+        }
+    });
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn scroll_reader_view(
@@ -31,6 +70,8 @@ pub(super) fn scroll_reader_view(
     raw_pull_y: AnimatedValue,
     wheel_prev_ready: Signal<bool>,
     wheel_overscroll_ready: Signal<bool>,
+    prefetch_paused: Memo<bool>,
+    prioritize_visible: Option<Rc<dyn Fn(&[usize])>>,
 ) -> impl IntoElement {
     let (initial_idx, initial_cnt) = untracked(|| {
         let cnt = image_count_memo.get_untracked();
@@ -107,9 +148,9 @@ pub(super) fn scroll_reader_view(
                         })
                         .bg(move || reader_color("reader-overlay"))
                         .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
-                        .active(|s| {
-                            s.scale(move || if reduce_motion() { 1.0_f32 } else { 0.97_f32 })
-                        })
+                        .transition_transform()
+                        .duration(move || effective_duration_for(MotionToken::Press))
+                        .active(|s| s.scale(move || effective_scale(PRESS_SCALE)))
                         .focus_visible(reader_focus_ring)
                         .child(reader_svg_icon(icons::CHEVRONS_LEFT, 14.0, move || {
                             if wheel_prev_ready.get() {
@@ -194,9 +235,9 @@ pub(super) fn scroll_reader_view(
                                 })
                                 .bg(move || reader_color("reader-overlay"))
                                 .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
-                                .active(|s| {
-                                    s.scale(move || if reduce_motion() { 1.0_f32 } else { 0.97_f32 })
-                                })
+                                .transition_transform()
+                                .duration(move || effective_duration_for(MotionToken::Press))
+                                .active(|s| s.scale(move || effective_scale(PRESS_SCALE)))
                                 .focus_visible(reader_focus_ring)
                                 .child(
                                     text(move || {
@@ -243,7 +284,10 @@ pub(super) fn scroll_reader_view(
             }),
         );
 
-    let list_el = virtual_list(
+    let prio_viewable = prioritize_visible.clone();
+    let prio_scroll = prioritize_visible;
+
+    let list_el = list(
         move || image_count_memo.get(),
         move |at| {
             let h_loaded = h_item.clone();
@@ -341,7 +385,7 @@ pub(super) fn scroll_reader_view(
     .on_viewable_items_change(move |items: &ViewableItems| {
         if let Some((first, last)) = items.viewable {
             // Guard initial mount measurement right after switching chapters so page 1,
-            // resume offset, or last page isn't clobbered before VirtualList settles.
+            // resume offset, or last page isn't clobbered before List settles.
             if mounted_at.elapsed() < Duration::from_millis(180) {
                 if initial_idx == 0 {
                     if scroll_offset_y.get() <= 2.0 && first > 0 {
@@ -359,15 +403,14 @@ pub(super) fn scroll_reader_view(
             }
             last_viewable_at.set(Some(Instant::now()));
             (h_view.set_page)(first);
-            images_memo.with_untracked(|imgs| {
-                if imgs.is_empty() {
-                    return;
-                }
-                let end = (last + 4).min(imgs.len() - 1);
-                for path in imgs.iter().take(end + 1).skip(first) {
-                    (h_view.request_image)(path);
-                }
-            });
+            dispatch_page_requests(
+                &h_view,
+                images_memo,
+                first,
+                last,
+                prefetch_paused,
+                &prio_viewable,
+            );
         }
     })
     .on_scroll(move |e: &ScrollEvent| {
@@ -404,15 +447,14 @@ pub(super) fn scroll_reader_view(
             && untracked(|| (h_scroll.page)()) != target
         {
             (h_scroll.set_page)(target);
-            images_memo.with_untracked(|imgs| {
-                if imgs.is_empty() {
-                    return;
-                }
-                let end = (target + 4).min(imgs.len() - 1);
-                for path in imgs.iter().take(end + 1).skip(target) {
-                    (h_scroll.request_image)(path);
-                }
-            });
+            dispatch_page_requests(
+                &h_scroll,
+                images_memo,
+                target,
+                target,
+                prefetch_paused,
+                &prio_scroll,
+            );
         }
     })
     .element_ref(&scroll_list_ref)
@@ -420,12 +462,12 @@ pub(super) fn scroll_reader_view(
     .w_full();
 
     let pull_end = raw_pull_y.clone();
-    let inner_wrap = view().flex_1().w_full().h_full().child(list_el);
-    let inner_wrap = if reduce_motion() {
-        inner_wrap
-    } else {
-        inner_wrap.bind_translate_y(&damped_pull_y)
-    };
+    let inner_wrap = view()
+        .flex_1()
+        .w_full()
+        .h_full()
+        .child(list_el)
+        .bind_translate_y(&damped_pull_y);
 
     view()
         .flex_1()
@@ -436,10 +478,10 @@ pub(super) fn scroll_reader_view(
         .pan_activation(PanActivation::vertical(px(8.0), px(24.0)))
         .pan_values(None, Some(&raw_pull_y))
         .on_pan_end(move |e: &PanEvent| {
-            if reduce_motion() {
+            if is_reduced_motion() {
                 pull_end.set(0.0);
             } else {
-                pull_end.spring(0.0, Spring::new(260.0).damping_ratio(0.88));
+                pull_end.spring(0.0, drag_release_spring());
             }
             if !e.cancelled {
                 if (e.translation.y.0 <= -68.0 || e.velocity_y <= -380.0)

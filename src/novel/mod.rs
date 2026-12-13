@@ -211,7 +211,7 @@ pub fn paginate_blocks(
     )
 }
 
-/// Paginates `blocks` using explicit horizontal and vertical margins.
+/// Paginates `blocks` using explicit horizontal and vertical margins with default `30pt` bottom reserve.
 #[allow(clippy::too_many_arguments)]
 pub fn paginate_blocks_with_margins(
     blocks: &[NovelBlock],
@@ -222,6 +222,34 @@ pub fn paginate_blocks_with_margins(
     paragraph_spacing: f32,
     horizontal_padding: f32,
     vertical_padding: f32,
+    columns: NovelColumns,
+) -> Vec<NovelPageSlice> {
+    paginate_blocks_with_reserve(
+        blocks,
+        viewport_width,
+        viewport_height,
+        font_size,
+        line_height_mult,
+        paragraph_spacing,
+        horizontal_padding,
+        vertical_padding,
+        30.0,
+        columns,
+    )
+}
+
+/// Paginates `blocks` using explicit horizontal/vertical margins and bottom status-bar reserve.
+#[allow(clippy::too_many_arguments)]
+pub fn paginate_blocks_with_reserve(
+    blocks: &[NovelBlock],
+    viewport_width: f32,
+    viewport_height: f32,
+    font_size: f32,
+    line_height_mult: f32,
+    paragraph_spacing: f32,
+    horizontal_padding: f32,
+    vertical_padding: f32,
+    bottom_reserve: f32,
     columns: NovelColumns,
 ) -> Vec<NovelPageSlice> {
     if blocks.is_empty() {
@@ -235,7 +263,7 @@ pub fn paginate_blocks_with_margins(
             (spread * 0.5).max(200.0)
         }
     };
-    let usable_height = (viewport_height - vertical_padding * 2.0 - 30.0).max(180.0);
+    let usable_height = (viewport_height - vertical_padding * 2.0 - bottom_reserve.max(0.0)).max(180.0);
     let em_per_line = (content_max / (font_size * 1.02)).max(10.0);
     let line_height = font_size * line_height_mult;
 
@@ -475,5 +503,73 @@ mod tests {
             }
         }
         assert_eq!(find_page_for_offset(&double, usize::MAX), double.len() - 1);
+    }
+
+    #[test]
+    fn fractional_line_height_reserve_and_anchor_restore_across_font_changes() {
+        let mut blocks = vec![NovelBlock::Heading {
+            text: "第三章 锚点恢复".into(),
+            char_offset: 0,
+        }];
+        let mut cursor = 10usize;
+        for _ in 0..8 {
+            let txt = "这一段用来测试小数行高与字号变化后的原文锚点恢复精度。".repeat(6);
+            let len = txt.chars().count();
+            blocks.push(NovelBlock::Paragraph {
+                text: txt,
+                char_offset: cursor,
+            });
+            cursor += len;
+        }
+
+        let compact = paginate_blocks_with_reserve(
+            &blocks,
+            820.0,
+            600.0,
+            18.0,
+            1.35,
+            10.0,
+            24.0,
+            12.0,
+            4.0,
+            NovelColumns::Single,
+        );
+        let airy = paginate_blocks_with_reserve(
+            &blocks,
+            820.0,
+            600.0,
+            18.0,
+            1.75,
+            10.0,
+            24.0,
+            12.0,
+            24.0,
+            NovelColumns::Single,
+        );
+        assert!(
+            airy.len() > compact.len(),
+            "larger fractional line height (1.75x) & status reserve should yield more pages ({}) than 1.35x ({})",
+            airy.len(),
+            compact.len()
+        );
+
+        let mid_anchor = compact[compact.len() / 2].start_char_offset;
+        let larger_font = paginate_blocks_with_reserve(
+            &blocks,
+            820.0,
+            600.0,
+            24.0,
+            1.55,
+            12.0,
+            24.0,
+            12.0,
+            24.0,
+            NovelColumns::Single,
+        );
+        let restored = find_page_for_offset(&larger_font, mid_anchor);
+        assert!(larger_font[restored].start_char_offset <= mid_anchor);
+        if restored + 1 < larger_font.len() {
+            assert!(larger_font[restored + 1].start_char_offset > mid_anchor);
+        }
     }
 }

@@ -362,6 +362,7 @@ pub(super) fn pageflip_reader_view(
                 )
                 .child(
                     view()
+                        .test_id("reader-tap-toggle-hud")
                         .w(relative(0.50))
                         .h_full()
                         .on_press(move || {

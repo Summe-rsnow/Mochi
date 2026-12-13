@@ -10,7 +10,11 @@ pub use controls::*;
 pub use status_bar::*;
 pub use window_controls::*;
 
-use bento::ui::{color, radius, styled_popover, MOTION_INSTANT_MS};
+use bento::motion::{
+    effective_duration_for, is_reduced_motion, MotionToken, OVERLAY_ENTER_MS,
+    TOOLTIP_INTENT_DELAY_MS,
+};
+use bento::ui::{color, radius, styled_popover};
 use nsh_base::{theme, tooltip};
 use nsh_core::element::{ImageSrc, IntoTooltip, StyleRefinement};
 use nsh_core::prelude::*;
@@ -33,14 +37,19 @@ pub fn reader_focus_ring(s: StyleRefinement) -> StyleRefinement {
         .outline_color(move || reader_dark(theme().ring))
 }
 
-/// Compact dark-themed tooltip for reader HUD controls.
+fn overlay_fade_scale_endpoint(s: StyleRefinement) -> StyleRefinement {
+    s.opacity(move || if is_reduced_motion() { 1.0_f32 } else { 0.0_f32 })
+        .scale(move || if is_reduced_motion() { 1.0_f32 } else { 0.96_f32 })
+}
+
+/// Compact dark-themed tooltip for reader HUD controls (`A04` 400ms intent delay + `O` fade).
 pub fn reader_hint_tooltip(label: impl IntoReactive<SharedString>) -> impl IntoTooltip {
     tooltip()
-        .delay(250.0)
+        .delay(TOOLTIP_INTENT_DELAY_MS)
         .transition_all()
-        .duration(move || if reduce_motion() { 0.0 } else { MOTION_INSTANT_MS })
-        .starting_style(|s| s.opacity(0.0).scale(0.95))
-        .ending_style(|s| s.opacity(0.0).scale(0.95))
+        .duration(move || effective_duration_for(MotionToken::OverlayExit))
+        .starting_style(overlay_fade_scale_endpoint)
+        .ending_style(overlay_fade_scale_endpoint)
         .child(
             view()
                 .px_2()
@@ -69,12 +78,50 @@ pub fn reader_svg_icon(
         .text_color(color_fn)
 }
 
-/// Popover preconfigured with reader offset, margin, and `reduce_motion()` support.
-pub fn reader_styled_popover() -> nsh_base::PopoverElement {
-    let p = styled_popover().offset(px(6.0)).margin(px(8.0));
-    if reduce_motion() {
-        p.popup_starting_style(|s| s).popup_ending_style(|s| s)
+/// Shared dark popover surface styling (`O` overlay duration with reactive reduced-motion).
+pub(crate) fn reader_popover_surface(s: StyleRefinement) -> StyleRefinement {
+    s.rounded(radius)
+        .border_1()
+        .border_color(move || reader_color("reader-overlay-border"))
+        .bg(move || reader_color("reader-overlay"))
+        .text_color(move || reader_color("reader-overlay-foreground"))
+        .shadow_lg()
+        .transition_all()
+        .duration(move || effective_duration_for(MotionToken::OverlayExit))
+}
+
+/// Applies reactive Motion 2.0 `O` (`200ms` EaseOut opacity + subtle `shift_y` slide)
+/// to an out-of-flow (`absolute`) reader overlay without shifting body layout.
+pub(crate) fn bind_reader_overlay_entrance(el: View, shift_y: f32) -> View {
+    let reduced = untracked(is_reduced_motion);
+    let opacity = animated_value(if reduced { 1.0 } else { 0.0 });
+    let offset_y = animated_value(if reduced { 0.0 } else { shift_y });
+    let op_ef = opacity.clone();
+    let y_ef = offset_y.clone();
+    effect(move || {
+        if is_reduced_motion() {
+            op_ef.set(1.0);
+            y_ef.set(0.0);
+        } else {
+            let _ = op_ef.timing(1.0, OVERLAY_ENTER_MS, Easing::EaseOut);
+            if shift_y.abs() > 0.0 {
+                let _ = y_ef.timing(0.0, OVERLAY_ENTER_MS, Easing::EaseOut);
+            }
+        }
+    });
+    let el = el.bind_opacity(&opacity);
+    if shift_y.abs() > 0.0 {
+        el.bind_translate_y(&offset_y)
     } else {
-        p
+        el
     }
+}
+
+/// Popover preconfigured with reader offset, margin, and reactive `is_reduced_motion()` support.
+pub fn reader_styled_popover() -> nsh_base::PopoverElement {
+    styled_popover()
+        .offset(px(6.0))
+        .margin(px(8.0))
+        .popup_starting_style(overlay_fade_scale_endpoint)
+        .popup_ending_style(overlay_fade_scale_endpoint)
 }

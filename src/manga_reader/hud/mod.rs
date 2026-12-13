@@ -5,12 +5,15 @@ mod quick_settings;
 
 use std::rc::Rc;
 
+use bento::motion::{is_reduced_motion, OVERLAY_SHIFT_PT};
 use bento::shell::is_mobile_platform;
 use bento::ui::icons;
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;
 
-use crate::hud::{reader_color, reader_icon_button, reader_top_bar};
+use crate::hud::{
+    bind_reader_overlay_entrance, reader_color, reader_icon_button, reader_top_bar,
+};
 use crate::i18n::tr;
 
 use super::{reader_safe_insets, MangaReaderHost};
@@ -101,7 +104,7 @@ pub(super) fn hud_bottom_pill(
                         target as u32,
                         percentage(0.0),
                         px(0.0),
-                        !reduce_motion(),
+                        !is_reduced_motion(),
                     );
                 } else {
                     (h_l_go.prev_page)();
@@ -145,7 +148,7 @@ pub(super) fn hud_bottom_pill(
                         target as u32,
                         percentage(0.0),
                         px(0.0),
-                        !reduce_motion(),
+                        !is_reduced_motion(),
                     );
                 } else {
                     (h_r_go.next_page)();
@@ -185,10 +188,5 @@ pub(super) fn hud_bottom_pill(
         .z_index(20)
         .pointer_events(PointerEvents::BoxNone);
 
-    if reduce_motion() {
-        container.child(pill)
-    } else {
-        let enter = motion().entering(MotionPreset::FadeInUp);
-        container.child(pill.bind_motion(&enter))
-    }
+    container.child(bind_reader_overlay_entrance(pill, OVERLAY_SHIFT_PT))
 }

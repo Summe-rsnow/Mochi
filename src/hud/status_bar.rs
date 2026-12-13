@@ -6,6 +6,7 @@ use std::time::Duration;
 use bento::system_status::{read_system_status, SystemStatusSnapshot};
 use bento::ui::icons;
 use nsh_base::theme;
+use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
 
 use super::{reader_color, reader_svg_icon};
@@ -27,7 +28,8 @@ pub fn reader_status_bar(
 
     let active_chk = is_active.clone();
     let vis_chk = visible.clone();
-    let polling_active = computed(move || active_chk() && vis_chk());
+    let polling_active =
+        computed(move || active_chk() && vis_chk() && lifecycle() != Lifecycle::Background);
     let poll_gen: Rc<std::cell::Cell<u64>> = Rc::new(std::cell::Cell::new(0));
     effect(move || {
         let my_gen = poll_gen.get().wrapping_add(1);

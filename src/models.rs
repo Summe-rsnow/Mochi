@@ -1,5 +1,7 @@
 //! Shared reader domain models used by both local (`Mango`) and online (`Matcha`) readers.
 
+use std::rc::Rc;
+
 use serde::{Deserialize, Serialize};
 
 use crate::novel::{NovelColumns, NovelPageMode, NovelThemePreset};
@@ -69,4 +71,23 @@ impl Default for NovelReaderSettings {
             convert_sc: false,
         }
     }
+}
+
+/// Optional §06 lifecycle & image-budget hooks for [`manga_reader_screen_with_hooks`]
+/// and [`novel_reader_screen_with_hooks`].
+///
+/// Leaving all fields `None` (via `ReaderImageHooks::default()`) keeps host wiring
+/// zero-overhead and backward-compatible with [`manga_reader_screen`] / [`novel_reader_screen`].
+#[derive(Clone, Default)]
+pub struct ReaderImageHooks {
+    /// Invoked whenever the active chapter changes or the reader unmounts so host
+    /// decode/fetch workers can cancel stale chapter work immediately.
+    pub on_chapter_change: Option<Rc<dyn Fn(usize)>>,
+    /// Invoked before prefetching so hosts can prioritize currently visible page indices.
+    pub prioritize_visible: Option<Rc<dyn Fn(&[usize])>>,
+    /// Invoked when background/inactive prefetch suppression toggles (`true` = paused).
+    pub on_prefetch_paused: Option<Rc<dyn Fn(bool)>>,
+    /// Invoked when transitioning to `Lifecycle::Background` or deactivating so hosts
+    /// can trim decoded/encoded cache budgets without discarding active disk artifacts.
+    pub on_background_trim: Option<Rc<dyn Fn()>>,
 }

@@ -2,6 +2,9 @@
 
 use std::rc::Rc;
 
+use bento::motion::{
+    effective_duration_for, effective_scale, MotionToken, OVERLAY_SHIFT_PT, PRESS_ICON_SCALE,
+};
 use bento::shell::is_mobile_platform;
 use bento::ui::{color, icons, radius};
 use nsh_base::{button, theme, PopoverEvent};
@@ -10,9 +13,10 @@ use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 
 use crate::hud::{
-    reader_chapter_picker, reader_color, reader_dark, reader_focus_ring, reader_hint_tooltip,
-    reader_icon_button, reader_segmented_group, reader_segmented_item, reader_styled_popover,
-    reader_toggle_switch, reader_top_bar,
+    bind_reader_overlay_entrance, reader_chapter_picker, reader_color, reader_dark,
+    reader_focus_ring, reader_hint_tooltip, reader_icon_button, reader_popover_surface,
+    reader_segmented_group, reader_segmented_item, reader_styled_popover, reader_toggle_switch,
+    reader_top_bar,
 };
 use crate::i18n::tr;
 use crate::models::ReaderChapterInfo;
@@ -106,6 +110,9 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
             .items_center()
             .justify_center()
             .rounded(radius)
+            .transition_transform()
+            .duration(move || effective_duration_for(MotionToken::Press))
+            .active(|s| s.scale(move || effective_scale(PRESS_ICON_SCALE)))
             .hover(|s| s.bg(move || reader_dark(theme().secondary)))
             .focus_visible(reader_focus_ring)
             .child(
@@ -241,12 +248,10 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
             .placement(Placement::Bottom)
             .align(Align::End)
             .popup_style(|s| {
-                s.w(px(320.0))
+                reader_popover_surface(s)
+                    .w(px(320.0))
                     .p_3p5()
                     .bg(move || reader_dark(theme().popover))
-                    .border_1()
-                    .border_color(move || reader_color("reader-overlay-border"))
-                    .rounded(radius)
             })
             .trigger(trigger)
             .child(
@@ -411,6 +416,54 @@ pub(super) fn novel_bottom_hud(
             let h_ind = host.clone();
             let fp = fp.clone();
             let fn_next = fn_next.clone();
+            let pill = view()
+                .test_id("novel-hud-bottom")
+                .pointer_events(PointerEvents::Auto)
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_1()
+                .rounded_full()
+                .bg(move || reader_color("reader-overlay"))
+                .border_1()
+                .border_color(move || reader_color("reader-overlay-border"))
+                .shadow_lg()
+                .child(reader_icon_button(
+                    icons::CHEVRON_LEFT,
+                    move || Some(tr("ReaderPrev")),
+                    move || tr("ReaderPrev"),
+                    || false,
+                    move || fp(-1),
+                ))
+                .child(
+                    text(move || {
+                        let total = pages.with(Vec::len);
+                        if total == 0 {
+                            return "0 / 0".to_owned();
+                        }
+                        let cur = page_idx.get().min(total.saturating_sub(1));
+                        if (h_ind.settings)().page_mode == NovelPageMode::Scroll {
+                            format!("{} / {total}", cur + 1)
+                        } else if columns.get() == NovelColumns::Double && cur + 1 < total {
+                            format!("{}-{} / {total}", cur + 1, cur + 2)
+                        } else {
+                            format!("{} / {total}", cur + 1)
+                        }
+                    })
+                    .px_2()
+                    .text_xs()
+                    .tabular_nums()
+                    .text_color(move || reader_color("reader-overlay-foreground")),
+                )
+                .child(reader_icon_button(
+                    icons::CHEVRON_RIGHT,
+                    move || Some(tr("ReaderNext")),
+                    move || tr("ReaderNext"),
+                    || false,
+                    move || fn_next(1),
+                ));
+
             view()
                 .absolute()
                 .bottom(move || px(reader_safe_insets().bottom + 14.0))
@@ -419,52 +472,9 @@ pub(super) fn novel_bottom_hud(
                 .pl(move || px(reader_safe_insets().bottom_corner_horizontal().0))
                 .pr(move || px(reader_safe_insets().bottom_corner_horizontal().1))
                 .items_center()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .px_3()
-                        .py_1()
-                        .rounded_full()
-                        .bg(move || reader_color("reader-overlay"))
-                        .border_1()
-                        .border_color(move || reader_color("reader-overlay-border"))
-                        .child(reader_icon_button(
-                            icons::CHEVRON_LEFT,
-                            move || Some(tr("ReaderPrev")),
-                            move || tr("ReaderPrev"),
-                            || false,
-                            move || fp(-1),
-                        ))
-                        .child(
-                            text(move || {
-                                let total = pages.with(Vec::len);
-                                if total == 0 {
-                                    return "0 / 0".to_owned();
-                                }
-                                let cur = page_idx.get().min(total.saturating_sub(1));
-                                if (h_ind.settings)().page_mode == NovelPageMode::Scroll {
-                                    format!("{} / {total}", cur + 1)
-                                } else if columns.get() == NovelColumns::Double && cur + 1 < total {
-                                    format!("{}-{} / {total}", cur + 1, cur + 2)
-                                } else {
-                                    format!("{} / {total}", cur + 1)
-                                }
-                            })
-                            .px_2()
-                            .text_xs()
-                            .tabular_nums()
-                            .text_color(move || reader_color("reader-overlay-foreground")),
-                        )
-                        .child(reader_icon_button(
-                            icons::CHEVRON_RIGHT,
-                            move || Some(tr("ReaderNext")),
-                            move || tr("ReaderNext"),
-                            || false,
-                            move || fn_next(1),
-                        )),
-                )
+                .z_index(20)
+                .pointer_events(PointerEvents::BoxNone)
+                .child(bind_reader_overlay_entrance(pill, OVERLAY_SHIFT_PT))
         },
     )
 }
@@ -477,9 +487,11 @@ pub(super) fn illustration_lightbox(
         move || lightbox_src.get().is_some(),
         move || {
             let h_img = host.clone();
-            view()
+            let overlay = view()
+                .test_id("novel-lightbox")
                 .absolute()
                 .inset_0()
+                .z_index(30)
                 .bg(move || reader_dark(color("scrim")))
                 .items_center()
                 .justify_center()
@@ -502,7 +514,8 @@ pub(super) fn illustration_lightbox(
                     text(move || tr("NovelTapToClose"))
                         .text_xs()
                         .text_color(move || reader_color("reader-overlay-muted")),
-                )
+                );
+            bind_reader_overlay_entrance(overlay, 0.0)
         },
     )
 }

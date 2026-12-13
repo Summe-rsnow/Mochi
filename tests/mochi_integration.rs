@@ -1,6 +1,7 @@
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+use bento::motion::set_simulated_reduce_motion;
 use bento::shell::desktop_window;
 use bento::DEFAULT_THEME_JSON;
 use nsh_base::button;
@@ -8,10 +9,11 @@ use mochi::hud::{
     apply_frameless_reader_chrome, bind_frameless_reader_chrome, reader_icon_button,
     reader_segmented_group, reader_segmented_item, reader_status_bar, reader_toggle_switch,
 };
-use mochi::novel::NovelBlock;
+use mochi::novel::{NovelBlock, NovelPageMode};
 use mochi::{
-    manga_reader_screen, novel_reader_screen, FitMode, MangaReaderHost, NovelReaderHost,
-    NovelReaderSettings, PageLayout, ReaderChapterInfo, ReadingMode,
+    manga_reader_screen, manga_reader_screen_with_hooks, novel_reader_screen,
+    ChapterRequestGate, FitMode, MangaReaderHost, NovelReaderHost, NovelReaderSettings,
+    PageLayout, ReaderChapterInfo, ReaderImageHooks, ReadingMode,
 };
 use nsh_core::desktop::{DesktopCommand, WindowFrameStyle};
 use nsh_core::element::desktop::current_window;
@@ -19,7 +21,7 @@ use nsh_core::element::{
     AnyValue, Children, Component, ImageSrc, NoEvent, PropError, PropSpec, Props, Root, Scope,
     Slot, TsTypes,
 };
-use nsh_core::platform::{Idiom, Os};
+use nsh_core::platform::{Idiom, Lifecycle, Os};
 use nsh_core::prelude::*;
 use nsh_core::{Command, MountItem};
 use nsh_engine::{EngineConfig, Environment, Size};
@@ -572,5 +574,377 @@ fn hud_controls_headless_interactions() -> Result<(), String> {
 
     app.press("label:ConfirmAction")?;
     assert_eq!(*st_chk.0.icon_clicks.lock().unwrap(), 1);
+    Ok(())
+}
+
+#[derive(Default)]
+struct HookEventsInner {
+    chapters: Mutex<Vec<usize>>,
+    prioritized: Mutex<Vec<Vec<usize>>>,
+    prefetch_paused: Mutex<Vec<bool>>,
+    trims: Mutex<usize>,
+    requests: Mutex<Vec<String>>,
+}
+
+#[derive(Clone, Default)]
+struct HookEvents(Arc<HookEventsInner>);
+
+struct MangaHooksHarness;
+
+impl Component for MangaHooksHarness {
+    type Props = HarnessProps<HookEvents>;
+    type Event = NoEvent;
+
+    fn view(props: Self::Props, _: Scope<Self::Event>) -> impl IntoElement {
+        bento::set_bento_locale(bento::BentoLocale::EnUs);
+        let events = props.0.expect("HookEvents");
+        let gate = ChapterRequestGate::new();
+        desktop_window("MochiHooksTest", 640.0, 480.0, 48.0, move || {
+            let win = current_window();
+            let ev = events.clone();
+            let gate_ch = gate.clone();
+            let pages: Vec<String> = (0..10).map(|i| format!("page-{i}.png")).collect();
+            let images_sig = signal(pages);
+            let page_sig = signal(0usize);
+            let mode_sig = signal(ReadingMode::Scroll);
+            let layout_sig = signal(PageLayout::Single);
+            let fit_sig = signal(FitMode::Width);
+            let rtl_sig = signal(false);
+            let ch_idx_sig = signal(1usize);
+            let hud_sig = signal(true);
+            let cp_open = signal(false);
+            let qs_open = signal(false);
+            let sb_sig = signal(true);
+            let gap_sig = signal(true);
+            let chapters = Rc::new(vec![
+                ReaderChapterInfo {
+                    id: "c1".into(),
+                    name: "Ch 1".into(),
+                    page_count: Some(10),
+                },
+                ReaderChapterInfo {
+                    id: "c2".into(),
+                    name: "Ch 2".into(),
+                    page_count: Some(10),
+                },
+                ReaderChapterInfo {
+                    id: "c3".into(),
+                    name: "Ch 3".into(),
+                    page_count: Some(10),
+                },
+            ]);
+            let chs_name = Rc::clone(&chapters);
+            let ev_req = ev.clone();
+            let host = MangaReaderHost {
+                is_active: Rc::new(|| true),
+                loading: Rc::new(|| false),
+                images: Rc::new(move || images_sig.get()),
+                image_src: Rc::new(|_| {
+                    Some(ImageSrc::from("data:image/png;base64,iVBORw0KGgo="))
+                }),
+                request_image: Rc::new(move |path| {
+                    ev_req.0.requests.lock().unwrap().push(path.to_owned());
+                }),
+                page: Rc::new(move || page_sig.get()),
+                set_page: Rc::new(move |p| page_sig.set(p)),
+                prev_page: Rc::new(|| {}),
+                next_page: Rc::new(|| {}),
+                mode: Rc::new(move || mode_sig.get()),
+                set_mode: Rc::new(move |m| mode_sig.set(m)),
+                layout: Rc::new(move || layout_sig.get()),
+                set_layout: Rc::new(move |l| layout_sig.set(l)),
+                fit_mode: Rc::new(move || fit_sig.get()),
+                set_fit_mode: Rc::new(move |f| fit_sig.set(f)),
+                rtl: Rc::new(move || rtl_sig.get()),
+                set_rtl: Rc::new(move |r| rtl_sig.set(r)),
+                chapters: Rc::new(move || (*chapters).clone()),
+                chapter_index: Rc::new(move || ch_idx_sig.get()),
+                current_chapter_name: Rc::new(move || {
+                    chs_name
+                        .get(ch_idx_sig.get())
+                        .map(|c| c.name.clone())
+                        .unwrap_or_default()
+                }),
+                has_prev_chapter: Rc::new(move || ch_idx_sig.get() > 0),
+                has_next_chapter: Rc::new(move || ch_idx_sig.get() + 1 < 3),
+                prev_chapter: Rc::new(move || ch_idx_sig.set(0)),
+                prev_chapter_at_end: None,
+                next_chapter: Rc::new(move || ch_idx_sig.set(2)),
+                go_to_chapter: Rc::new(move |idx| ch_idx_sig.set(idx)),
+                hud_visible: Rc::new(move || hud_sig.get()),
+                toggle_hud: Rc::new(move || hud_sig.update(|v| *v = !*v)),
+                chapter_picker_open: Rc::new(move || cp_open.get()),
+                set_chapter_picker_open: Rc::new(move |v| cp_open.set(v)),
+                quick_settings_open: Rc::new(move || qs_open.get()),
+                set_quick_settings_open: Rc::new(move |v| qs_open.set(v)),
+                close_popovers: Rc::new(|| false),
+                go_back: Rc::new(|| {}),
+                show_status_bar: Rc::new(move || sb_sig.get()),
+                set_show_status_bar: Rc::new(move |v| sb_sig.set(v)),
+                scroll_gap: Rc::new(move || gap_sig.get()),
+                set_scroll_gap: Rc::new(move |v| gap_sig.set(v)),
+                save_image: None,
+            };
+
+            let ev_ch = ev.clone();
+            let ev_pr = ev.clone();
+            let ev_pa = ev.clone();
+            let ev_tr = ev;
+            let hooks = ReaderImageHooks {
+                on_chapter_change: Some(Rc::new(move |idx| {
+                    let _ = gate_ch.advance();
+                    ev_ch.0.chapters.lock().unwrap().push(idx);
+                })),
+                prioritize_visible: Some(Rc::new(move |vis| {
+                    ev_pr.0.prioritized.lock().unwrap().push(vis.to_vec());
+                })),
+                on_prefetch_paused: Some(Rc::new(move |paused| {
+                    ev_pa.0.prefetch_paused.lock().unwrap().push(paused);
+                })),
+                on_background_trim: Some(Rc::new(move || {
+                    *ev_tr.0.trims.lock().unwrap() += 1;
+                })),
+            };
+            manga_reader_screen_with_hooks(win, host, hooks)
+        })
+    }
+}
+
+#[derive(Default)]
+struct AnchorProbeInner {
+    last_offset: Mutex<usize>,
+}
+
+#[derive(Clone, Default)]
+struct AnchorProbe(Arc<AnchorProbeInner>);
+
+struct NovelAnchorHarness;
+
+impl Component for NovelAnchorHarness {
+    type Props = HarnessProps<AnchorProbe>;
+    type Event = NoEvent;
+
+    fn view(props: Self::Props, _: Scope<Self::Event>) -> impl IntoElement {
+        bento::set_bento_locale(bento::BentoLocale::EnUs);
+        let probe = props.0.expect("AnchorProbe");
+        let win = current_window();
+        let settings = signal(NovelReaderSettings {
+            font_size: 18,
+            line_height_pct: 155,
+            ..NovelReaderSettings::default()
+        });
+        let char_offset = signal(0usize);
+        let hud_visible = signal(true);
+        let cp_open = signal(false);
+        let qs_open = signal(false);
+        let show_status_bar = signal(true);
+
+        let mut blocks_vec = vec![NovelBlock::Heading {
+            text: "第一章 测试长章".into(),
+            char_offset: 0,
+        }];
+        let mut cursor = 10usize;
+        for i in 0..8 {
+            let txt = format!(
+                "第{}段：{}",
+                i + 1,
+                "这是用于测试小数行高与字号变化后锚点恢复的小说正文。".repeat(6)
+            );
+            let len = txt.chars().count();
+            blocks_vec.push(NovelBlock::Paragraph {
+                text: txt,
+                char_offset: cursor,
+            });
+            cursor += len;
+        }
+        let blocks = Rc::new(blocks_vec);
+        let chapters = Rc::new(vec![ReaderChapterInfo {
+            id: "n1".into(),
+            name: "第一章".into(),
+            page_count: None,
+        }]);
+
+        let probe_set = probe.clone();
+        let host = NovelReaderHost {
+            is_active: Rc::new(|| true),
+            loading: Rc::new(|| false),
+            error: Rc::new(|| None),
+            blocks: Rc::new(move || (*blocks).clone()),
+            char_offset: Rc::new(move || char_offset.get()),
+            set_char_offset: Rc::new(move |off| {
+                char_offset.set(off);
+                *probe_set.0.last_offset.lock().unwrap() = off;
+            }),
+            settings: Rc::new(move || settings.get()),
+            set_page_mode: Rc::new(move |m| settings.update(|s| s.page_mode = m)),
+            set_theme: Rc::new(move |t| settings.update(|s| s.theme = t)),
+            set_font_size: Rc::new(move |v| settings.update(|s| s.font_size = v)),
+            set_line_height_pct: Rc::new(move |v| settings.update(|s| s.line_height_pct = v)),
+            set_padding: Rc::new(move |v| settings.update(|s| s.padding = v)),
+            set_vertical_padding: Rc::new(move |v| settings.update(|s| s.vertical_padding = v)),
+            set_paragraph_spacing: Rc::new(move |v| settings.update(|s| s.paragraph_spacing = v)),
+            set_columns: Rc::new(move |c| settings.update(|s| s.columns = c)),
+            set_convert_sc: Rc::new(move |v| settings.update(|s| s.convert_sc = v)),
+            show_status_bar: Rc::new(move || show_status_bar.get()),
+            set_show_status_bar: Rc::new(move |v| show_status_bar.set(v)),
+            chapters: Rc::new(move || (*chapters).clone()),
+            chapter_index: Rc::new(|| 0),
+            prev_chapter: Rc::new(|| {}),
+            prev_chapter_at_end: None,
+            next_chapter: Rc::new(|| {}),
+            select_chapter: Rc::new(|_, _| {}),
+            hud_visible: Rc::new(move || hud_visible.get()),
+            toggle_hud: Rc::new(move || hud_visible.update(|v| *v = !*v)),
+            chapter_picker_open: Rc::new(move || cp_open.get()),
+            set_chapter_picker_open: Rc::new(move |v| cp_open.set(v)),
+            quick_settings_open: Rc::new(move || qs_open.get()),
+            set_quick_settings_open: Rc::new(move |v| qs_open.set(v)),
+            close_popovers: Rc::new(|| false),
+            go_back: Rc::new(|| {}),
+            image_src_for: Rc::new(|_| None),
+            request_image: Rc::new(|_| {}),
+        };
+
+        view()
+            .flex_1()
+            .w_full()
+            .h_full()
+            .child(novel_reader_screen(win, host))
+            .child(
+                view()
+                    .absolute()
+                    .bottom_0()
+                    .right_0()
+                    .z_index(40)
+                    .flex_row()
+                    .gap_1()
+                    .child(
+                        button()
+                            .test_id("test-font-26-lh-185")
+                            .on_press(move || {
+                                settings.update(|s| {
+                                    s.font_size = 26;
+                                    s.line_height_pct = 185;
+                                });
+                            })
+                            .child(text("Font26")),
+                    )
+                    .child(
+                        button()
+                            .test_id("test-font-22-scroll")
+                            .on_press(move || {
+                                settings.update(|s| {
+                                    s.page_mode = NovelPageMode::Scroll;
+                                    s.font_size = 22;
+                                });
+                            })
+                            .child(text("Scroll22")),
+                    ),
+            )
+    }
+}
+
+#[test]
+fn manga_hud_non_reflow_and_reactive_reduce_motion() -> Result<(), String> {
+    set_simulated_reduce_motion(false);
+    let events = TestEvents::default();
+    let root = Root::new::<MangaHarness>(move || {
+        HarnessProps(Some(MangaHarnessArgs {
+            events: events.clone(),
+            initial_mode: ReadingMode::PageFlip,
+            initial_page: 0,
+            page_count: 4,
+        }))
+    });
+
+    let mut cfg = desktop_config(root);
+    cfg.environment.reduce_motion = false;
+    let mut app = Headless::start(cfg.clone()).map_err(|e| e.to_string())?;
+
+    app.wait_for("id:reader-hud-top")?;
+    app.wait_for("id:reader-hud-bottom")?;
+    let body_with_hud = app.screen().layout("id:reader-manga-body")?;
+
+    // Toggle HUD off -> status bar appears, and reader body bounds remain 100% unchanged (0 reflow).
+    app.press("id:reader-tap-toggle-hud")?;
+    app.wait_for("id:reader-status-bar")?;
+    let body_without_hud = app.screen().layout("id:reader-manga-body")?;
+    assert_eq!(body_with_hud, body_without_hud);
+
+    // Enable reactive reduced motion at runtime and re-open HUD -> opacity reaches 1.0 immediately.
+    set_simulated_reduce_motion(true);
+    app.press("id:reader-tap-toggle-hud")?;
+    app.wait_for("id:reader-hud-top")?;
+    app.wait_for("id:reader-hud-bottom")?;
+    let top_style = app.screen().view_style("id:reader-hud-top")?;
+    let bot_style = app.screen().view_style("id:reader-hud-bottom")?;
+    assert_eq!(top_style.map(|s| s.opacity), Some(1.0));
+    assert_eq!(bot_style.map(|s| s.opacity), Some(1.0));
+
+    set_simulated_reduce_motion(false);
+    let _ = cfg;
+    Ok(())
+}
+
+#[test]
+fn novel_decimal_line_height_and_text_anchor_restore() -> Result<(), String> {
+    let probe = AnchorProbe::default();
+    let probe_chk = probe.clone();
+    let root = windowed_root_with::<NovelAnchorHarness>(move || HarnessProps(Some(probe.clone())));
+    let mut app = Headless::start(desktop_config(root)).map_err(|e| e.to_string())?;
+
+    app.wait_for("id:novel-reader-canvas")?;
+    app.wait_for("id:novel-hud-bottom")?;
+    let initial_layout = app.screen().layout("id:novel-reader-canvas")?;
+
+    // Turn forward 2 pages so char_offset advances into the chapter.
+    app.press("label:Next")?;
+    app.press("label:Next")?;
+    let anchor_before = *probe_chk.0.last_offset.lock().unwrap();
+    assert!(anchor_before > 0, "expected char_offset > 0 after turning pages");
+
+    // Change font_size=26 & decimal line_height=185 (1.85x): anchor stays preserved, canvas layout unchanged.
+    app.press("id:test-font-26-lh-185")?;
+    let after_resize_layout = app.screen().layout("id:novel-reader-canvas")?;
+    assert_eq!(initial_layout, after_resize_layout);
+    let anchor_after_font = *probe_chk.0.last_offset.lock().unwrap();
+    assert_eq!(anchor_after_font, anchor_before);
+
+    // Switch to Scroll mode and adjust font size -> scroll restore does not clobber char_offset.
+    app.press("id:test-font-22-scroll")?;
+    let anchor_after_scroll = *probe_chk.0.last_offset.lock().unwrap();
+    assert!(anchor_after_scroll >= anchor_before);
+    Ok(())
+}
+
+#[test]
+fn manga_scroll_chapter_switch_cancels_requests_and_background_pauses_prefetch() -> Result<(), String> {
+    let events = HookEvents::default();
+    let ev_chk = events.clone();
+    let root = Root::new::<MangaHooksHarness>(move || HarnessProps(Some(events.clone())));
+    let mut app = Headless::start(desktop_config(root)).map_err(|e| e.to_string())?;
+
+    app.wait_for("id:reader-hud-top")?;
+    assert!(ev_chk.0.chapters.lock().unwrap().contains(&1));
+    assert!(
+        !ev_chk.0.requests.lock().unwrap().is_empty(),
+        "expected initial visible page requests in Scroll mode"
+    );
+
+    // Chapter switch notifies on_chapter_change(2) so stale ch1 work can cancel.
+    app.press("id:reader-hud-top >> label:Next chapter")?;
+    assert!(ev_chk.0.chapters.lock().unwrap().contains(&2));
+
+    // Entering Lifecycle::Background pauses prefetch and triggers background cache trim.
+    app.set_environment("background", |env| env.lifecycle = Lifecycle::Background)?;
+    assert!(
+        ev_chk.0.prefetch_paused.lock().unwrap().contains(&true),
+        "expected prefetch_paused(true) on Lifecycle::Background"
+    );
+    assert_eq!(*ev_chk.0.trims.lock().unwrap(), 1);
+
+    // Returning to Lifecycle::Active unpauses prefetch.
+    app.set_environment("active", |env| env.lifecycle = Lifecycle::Active)?;
+    assert_eq!(ev_chk.0.prefetch_paused.lock().unwrap().last(), Some(&false));
     Ok(())
 }

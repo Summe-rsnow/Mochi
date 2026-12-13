@@ -2,15 +2,18 @@
 
 use std::rc::Rc;
 
+use bento::motion::{
+    effective_duration_for, effective_scale, MotionToken, PRESS_ICON_SCALE, PRESS_SCALE,
+};
 use bento::shell::is_mobile_platform;
-use bento::ui::{icons, radius, MOTION_FAST_MS, MOTION_INSTANT_MS};
+use bento::ui::{icons, radius};
 use nsh_base::{button, PopoverEvent};
 use nsh_core::prelude::*;
 
 use crate::hud::{
     reader_chapter_picker, reader_color, reader_focus_ring, reader_hint_tooltip,
-    reader_icon_button, reader_segmented_group, reader_segmented_item, reader_styled_popover,
-    reader_svg_icon, reader_toggle_switch,
+    reader_icon_button, reader_popover_surface, reader_segmented_group, reader_segmented_item,
+    reader_styled_popover, reader_svg_icon, reader_toggle_switch,
 };
 use crate::i18n::tr;
 use crate::models::{FitMode, PageLayout, ReadingMode};
@@ -58,8 +61,8 @@ pub(super) fn quick_settings_popover(
         .justify_center()
         .rounded(radius)
         .transition_transform()
-        .duration(move || if reduce_motion() { 0.0 } else { MOTION_FAST_MS })
-        .active(|s| s.scale(move || if reduce_motion() { 1.0_f32 } else { 0.95_f32 }))
+        .duration(move || effective_duration_for(MotionToken::Press))
+        .active(|s| s.scale(move || effective_scale(PRESS_ICON_SCALE)))
         .focus_visible(reader_focus_ring)
         .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
         .child(reader_svg_icon(icons::SLIDERS, if is_mobile { 18.0 } else { 16.0 }, move || {
@@ -109,18 +112,7 @@ pub(super) fn quick_settings_popover(
             })
             .placement(Placement::Bottom)
             .align(Align::End)
-            .popup_style(|s| {
-                s.w(px(312.0))
-                    .p_3()
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(move || reader_color("reader-overlay-border"))
-                    .bg(move || reader_color("reader-overlay"))
-                    .text_color(move || reader_color("reader-overlay-foreground"))
-                    .shadow_lg()
-                    .transition_all()
-                    .duration(move || if reduce_motion() { 0.0 } else { MOTION_INSTANT_MS })
-            })
+            .popup_style(|s| reader_popover_surface(s).w(px(312.0)).p_3())
             .trigger(trigger)
             .child(
                 view()
@@ -247,13 +239,9 @@ pub(super) fn quick_settings_popover(
                                         s.bg(move || reader_color("reader-overlay-border"))
                                     })
                                     .transition_transform()
-                                    .duration(move || {
-                                        if reduce_motion() { 0.0 } else { MOTION_FAST_MS }
-                                    })
+                                    .duration(move || effective_duration_for(MotionToken::Press))
                                     .active(|s| {
-                                        s.scale(move || {
-                                            if reduce_motion() { 1.0_f32 } else { 0.97_f32 }
-                                        })
+                                        s.scale(move || effective_scale(PRESS_SCALE))
                                     })
                                     .focus_visible(reader_focus_ring)
                                     .child(

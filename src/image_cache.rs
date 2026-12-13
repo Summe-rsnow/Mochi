@@ -2,6 +2,8 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use base64::Engine;
 use bento::sanitize_filename_segment;
@@ -28,33 +30,103 @@ impl CachedImage {
     pub fn to_image_src(&self) -> ImageSrc {
         ImageSrc::from(self.data_url.clone()).size(size(px(self.width), px(self.height)))
     }
+
+    /// Estimates the uncompressed RGBA8 bitmap footprint (`width * height * 4` bytes).
+    pub fn estimated_decoded_bytes(&self) -> usize {
+        let w = (self.width.max(1.0).ceil()) as usize;
+        let h = (self.height.max(1.0).ceil()) as usize;
+        w.saturating_mul(h).saturating_mul(4)
+    }
+}
+
+/// Snapshot of [`ImageLruCache`] entry count, encoded data-URL bytes, and estimated RGBA bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct ImageCacheStats {
+    pub entries: usize,
+    pub encoded_bytes: usize,
+    pub estimated_decoded_bytes: usize,
+}
+
+/// Thread-safe generation token allowing background image decode/fetch workers to
+/// cancel stale chapter tasks immediately when switching chapters or exiting.
+#[derive(Clone, Debug, Default)]
+pub struct ChapterRequestGate {
+    epoch: Arc<AtomicU64>,
+}
+
+impl ChapterRequestGate {
+    /// Creates a new gate initialized at generation `0`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Advances the generation counter and returns the new active token.
+    pub fn advance(&self) -> u64 {
+        self.epoch.fetch_add(1, Ordering::AcqRel).wrapping_add(1)
+    }
+
+    /// Returns the currently active generation token.
+    pub fn current(&self) -> u64 {
+        self.epoch.load(Ordering::Acquire)
+    }
+
+    /// Returns `true` if `token` still matches the active chapter generation.
+    pub fn is_current(&self, token: u64) -> bool {
+        self.current() == token
+    }
 }
 
 struct CacheEntry {
     image: CachedImage,
+    decoded_bytes: usize,
     stamp: u64,
 }
 
-/// Bounded LRU cache evicting oldest entries when exceeding entry count or byte budget.
+/// Bounded LRU cache evicting oldest entries when exceeding entry count, encoded bytes,
+/// or optional estimated decoded RGBA byte budget.
 pub struct ImageLruCache {
     entries: HashMap<String, CacheEntry>,
     order: VecDeque<(String, u64)>,
     next_stamp: u64,
     total_bytes: usize,
+    total_decoded_bytes: usize,
     max_entries: usize,
     max_bytes: usize,
+    max_decoded_bytes: Option<usize>,
 }
 
 impl ImageLruCache {
-    /// Creates an empty LRU cache with the specified entry and byte limits.
+    /// Creates an empty LRU cache with the specified entry and encoded-byte limits.
     pub fn new(max_entries: usize, max_bytes: usize) -> Self {
         Self {
             entries: HashMap::new(),
             order: VecDeque::new(),
             next_stamp: 0,
             total_bytes: 0,
+            total_decoded_bytes: 0,
             max_entries,
             max_bytes,
+            max_decoded_bytes: None,
+        }
+    }
+
+    /// Creates an empty LRU cache enforcing both encoded-byte and estimated decoded-RGBA budgets.
+    pub fn with_decoded_budget(
+        max_entries: usize,
+        max_bytes: usize,
+        max_decoded_bytes: usize,
+    ) -> Self {
+        let mut cache = Self::new(max_entries, max_bytes);
+        cache.max_decoded_bytes = Some(max_decoded_bytes);
+        cache
+    }
+
+    /// Returns current entry count, encoded bytes, and estimated decoded RGBA bytes.
+    pub fn stats(&self) -> ImageCacheStats {
+        ImageCacheStats {
+            entries: self.entries.len(),
+            encoded_bytes: self.total_bytes,
+            estimated_decoded_bytes: self.total_decoded_bytes,
         }
     }
 
@@ -72,7 +144,13 @@ impl ImageLruCache {
     /// Inserts or replaces `key` and evicts oldest entries if over budget.
     pub fn insert(&mut self, key: String, value: CachedImage) {
         let new_len = value.data_url.len();
-        if self.max_entries == 0 || new_len > self.max_bytes {
+        let new_decoded = value.estimated_decoded_bytes();
+        if self.max_entries == 0
+            || new_len > self.max_bytes
+            || self
+                .max_decoded_bytes
+                .is_some_and(|limit| new_decoded > limit)
+        {
             return;
         }
         let stamp = self.bump_stamp();
@@ -80,15 +158,51 @@ impl ImageLruCache {
             key.clone(),
             CacheEntry {
                 image: value,
+                decoded_bytes: new_decoded,
                 stamp,
             },
         ) {
             self.total_bytes = self.total_bytes.saturating_sub(old.image.data_url.len());
+            self.total_decoded_bytes = self.total_decoded_bytes.saturating_sub(old.decoded_bytes);
         }
         self.total_bytes += new_len;
+        self.total_decoded_bytes += new_decoded;
         self.order.push_back((key, stamp));
         self.evict();
         self.maybe_compact();
+    }
+
+    /// Trims oldest entries down to the given temporary budget (e.g. on backgrounding).
+    pub fn trim_to_budget(
+        &mut self,
+        target_entries: usize,
+        target_encoded_bytes: usize,
+        target_decoded_bytes: Option<usize>,
+    ) {
+        while self.entries.len() > target_entries
+            || self.total_bytes > target_encoded_bytes
+            || target_decoded_bytes.is_some_and(|limit| self.total_decoded_bytes > limit)
+        {
+            if !self.evict_one() {
+                break;
+            }
+        }
+        self.maybe_compact();
+    }
+
+    /// Retains at most `keep_numerator / keep_denominator` of current entries/bytes
+    /// (useful on memory pressure or backgrounding without clearing active visible items).
+    pub fn trim_fraction(&mut self, keep_numerator: usize, keep_denominator: usize) {
+        if keep_denominator == 0 || keep_numerator == 0 {
+            self.clear();
+            return;
+        }
+        let target_entries = self.entries.len().saturating_mul(keep_numerator) / keep_denominator;
+        let target_encoded = self.total_bytes.saturating_mul(keep_numerator) / keep_denominator;
+        let target_decoded = self
+            .max_decoded_bytes
+            .map(|_| self.total_decoded_bytes.saturating_mul(keep_numerator) / keep_denominator);
+        self.trim_to_budget(target_entries, target_encoded, target_decoded);
     }
 
     /// Removes all cached entries.
@@ -97,6 +211,7 @@ impl ImageLruCache {
         self.order.clear();
         self.next_stamp = 0;
         self.total_bytes = 0;
+        self.total_decoded_bytes = 0;
     }
 
     /// Returns the number of currently cached entries.
@@ -127,11 +242,8 @@ impl ImageLruCache {
         }
     }
 
-    fn evict(&mut self) {
-        while self.entries.len() > self.max_entries || self.total_bytes > self.max_bytes {
-            let Some((oldest, stamp)) = self.order.pop_front() else {
-                break;
-            };
+    fn evict_one(&mut self) -> bool {
+        while let Some((oldest, stamp)) = self.order.pop_front() {
             let is_live = self
                 .entries
                 .get(&oldest)
@@ -141,6 +253,24 @@ impl ImageLruCache {
             }
             if let Some(removed) = self.entries.remove(&oldest) {
                 self.total_bytes = self.total_bytes.saturating_sub(removed.image.data_url.len());
+                self.total_decoded_bytes = self
+                    .total_decoded_bytes
+                    .saturating_sub(removed.decoded_bytes);
+            }
+            return true;
+        }
+        false
+    }
+
+    fn evict(&mut self) {
+        while self.entries.len() > self.max_entries
+            || self.total_bytes > self.max_bytes
+            || self
+                .max_decoded_bytes
+                .is_some_and(|limit| self.total_decoded_bytes > limit)
+        {
+            if !self.evict_one() {
+                break;
             }
         }
     }
@@ -395,5 +525,36 @@ mod tests {
         let png = b"\x89PNG\r\n\x1a\nxxxx";
         let name = suggested_page_filename("My:Series?", "Ch.1 / Intro", 4, png);
         assert_eq!(name, "My_Series__Ch.1 _ Intro_p005.png");
+    }
+
+    #[test]
+    fn lru_cache_decoded_budget_trim_and_chapter_gate() {
+        // 100x100 RGBA8 = 40,000 decoded bytes per image; cap decoded budget at 90,000 (at most 2 images).
+        let mut cache = ImageLruCache::with_decoded_budget(16, 1024 * 1024, 90_000);
+        let mk = |tag: &str| CachedImage {
+            data_url: tag.to_owned(),
+            width: 100.0,
+            height: 100.0,
+        };
+        cache.insert("p1".into(), mk("a"));
+        cache.insert("p2".into(), mk("b"));
+        cache.insert("p3".into(), mk("c"));
+        let st = cache.stats();
+        assert_eq!(st.entries, 2);
+        assert_eq!(st.estimated_decoded_bytes, 80_000);
+        assert!(cache.get("p1").is_none());
+        assert!(cache.get("p2").is_some());
+        assert!(cache.get("p3").is_some());
+
+        // Background trim_fraction(1, 2) keeps at most 1 entry (p3, since p2 was touched before p3? Wait: get(p3) made p3 MRU).
+        cache.trim_fraction(1, 2);
+        assert_eq!(cache.len(), 1);
+        assert!(cache.get("p3").is_some());
+
+        let gate = ChapterRequestGate::new();
+        let t0 = gate.current();
+        let t1 = gate.advance();
+        assert!(!gate.is_current(t0));
+        assert!(gate.is_current(t1));
     }
 }
