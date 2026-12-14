@@ -4,34 +4,72 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use bento::ui::{icons, radius};
 use nsh_core::prelude::*;
 
+use crate::hud::{reader_color, reader_svg_icon};
 use crate::models::FitMode;
 
 use super::MangaReaderHost;
+
+fn page_fallback_placeholder() -> impl IntoElement {
+    view()
+        .absolute()
+        .inset_0()
+        .items_center()
+        .justify_center()
+        .child(
+            view()
+                .w(px(320.0))
+                .h(px(420.0))
+                .rounded(radius)
+                .border_1()
+                .border_color(move || reader_color("reader-overlay-border"))
+                .bg(move || reader_color("reader-overlay"))
+                .items_center()
+                .justify_center()
+                .child(reader_svg_icon(icons::IMAGE, 28.0, move || {
+                    reader_color("reader-overlay-muted")
+                })),
+        )
+}
 
 fn single_page_view(
     host: MangaReaderHost,
     viewport: Signal<(f32, f32)>,
     index_fn: impl Fn() -> usize + Clone + 'static,
 ) -> impl IntoElement {
+    let h_loaded = host.clone();
     let h_img = host.clone();
     let h_fit1 = host.clone();
     let h_fit2 = host.clone();
     let h_fit3 = host;
-    image(move || h_img.page_image_src_or_request(index_fn()))
-        .object_fit(move || match (h_fit1.fit_mode)() {
-            FitMode::Actual => ResizeMode::Center,
-            _ => ResizeMode::Contain,
-        })
-        .w(move || match (h_fit2.fit_mode)() {
-            FitMode::Width | FitMode::Best => px(viewport.get().0.max(160.0)).into(),
-            FitMode::Height | FitMode::Actual => Length::Auto,
-        })
-        .h(move || match (h_fit3.fit_mode)() {
-            FitMode::Height | FitMode::Best => px(viewport.get().1.max(160.0)).into(),
-            FitMode::Width | FitMode::Actual => Length::Auto,
-        })
+    let idx_loaded = index_fn.clone();
+    view()
+        .w_full()
+        .h_full()
+        .relative()
+        .items_center()
+        .justify_center()
+        .child(
+            image(move || h_img.page_image_src_or_request(index_fn()))
+                .object_fit(move || match (h_fit1.fit_mode)() {
+                    FitMode::Actual => ResizeMode::Center,
+                    _ => ResizeMode::Contain,
+                })
+                .w(move || match (h_fit2.fit_mode)() {
+                    FitMode::Width | FitMode::Best => px(viewport.get().0.max(160.0)).into(),
+                    FitMode::Height | FitMode::Actual => Length::Auto,
+                })
+                .h(move || match (h_fit3.fit_mode)() {
+                    FitMode::Height | FitMode::Best => px(viewport.get().1.max(160.0)).into(),
+                    FitMode::Width | FitMode::Actual => Length::Auto,
+                }),
+        )
+        .child(when(
+            move || (h_loaded.image_src)(idx_loaded()).is_none(),
+            page_fallback_placeholder,
+        ))
 }
 
 fn spread_slot_view(
@@ -49,28 +87,42 @@ fn spread_slot_view(
         .child(when(
             move || idx_chk() < image_count.get(),
             move || {
+                let h_loaded = host.clone();
                 let h_img = host.clone();
                 let h_fit1 = host.clone();
                 let h_fit2 = host.clone();
                 let h_fit3 = host.clone();
+                let idx_loaded = index_fn.clone();
                 let idx_img = index_fn.clone();
-                image(move || h_img.page_image_src_or_request(idx_img()))
-                    .object_fit(move || match (h_fit1.fit_mode)() {
-                        FitMode::Actual => ResizeMode::Center,
-                        _ => ResizeMode::Contain,
-                    })
-                    .w(move || match (h_fit2.fit_mode)() {
-                        FitMode::Width | FitMode::Best => {
-                            px(((viewport.get().0 - 24.0) * 0.5).max(120.0)).into()
-                        }
-                        FitMode::Height | FitMode::Actual => Length::Auto,
-                    })
-                    .h(move || match (h_fit3.fit_mode)() {
-                        FitMode::Height | FitMode::Best => {
-                            px((viewport.get().1 - 16.0).max(120.0)).into()
-                        }
-                        FitMode::Width | FitMode::Actual => Length::Auto,
-                    })
+                view()
+                    .w_full()
+                    .h_full()
+                    .relative()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        image(move || h_img.page_image_src_or_request(idx_img()))
+                            .object_fit(move || match (h_fit1.fit_mode)() {
+                                FitMode::Actual => ResizeMode::Center,
+                                _ => ResizeMode::Contain,
+                            })
+                            .w(move || match (h_fit2.fit_mode)() {
+                                FitMode::Width | FitMode::Best => {
+                                    px(((viewport.get().0 - 24.0) * 0.5).max(120.0)).into()
+                                }
+                                FitMode::Height | FitMode::Actual => Length::Auto,
+                            })
+                            .h(move || match (h_fit3.fit_mode)() {
+                                FitMode::Height | FitMode::Best => {
+                                    px((viewport.get().1 - 16.0).max(120.0)).into()
+                                }
+                                FitMode::Width | FitMode::Actual => Length::Auto,
+                            }),
+                    )
+                    .child(when(
+                        move || (h_loaded.image_src)(idx_loaded()).is_none(),
+                        page_fallback_placeholder,
+                    ))
             },
         ))
 }

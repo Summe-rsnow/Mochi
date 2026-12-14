@@ -100,8 +100,12 @@ pub(super) fn scroll_reader_view(
 
     let last_viewable_at: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
     let last_viewable_scroll = last_viewable_at.clone();
+    let last_viewable_range: Rc<Cell<Option<(usize, usize)>>> = Rc::new(Cell::new(None));
+    let last_viewable_range_scroll = Rc::clone(&last_viewable_range);
     let at_top_scroll = Rc::clone(&at_top);
     let at_bottom_scroll = Rc::clone(&at_bottom);
+    let at_top_pan = Rc::clone(&at_top);
+    let at_bottom_pan = Rc::clone(&at_bottom);
 
     // Progressive bidirectional rubber-band damping evaluated natively on the UI/compositor thread
     let damped_pull_y = raw_pull_y.interpolate(
@@ -402,6 +406,7 @@ pub(super) fn scroll_reader_view(
                 initial_settled.set(true);
             }
             last_viewable_at.set(Some(Instant::now()));
+            last_viewable_range.set(Some((first, last)));
             (h_view.set_page)(first);
             dispatch_page_requests(
                 &h_view,
@@ -423,8 +428,17 @@ pub(super) fn scroll_reader_view(
         }
         let max_scroll = (e.content_size.height.0 - e.size.height.0).max(0.0);
         let y = e.offset.y.0;
-        let near_top = y <= 8.0;
-        let near_bottom = max_scroll <= 2.0 || y >= max_scroll - 8.0;
+        let viewable = last_viewable_range_scroll.get();
+        let at_first_page = viewable.map_or(
+            untracked(|| (h_scroll.page)()) == 0,
+            |(first, _)| first == 0,
+        );
+        let at_last_page = viewable.map_or(
+            untracked(|| (h_scroll.page)()) + 1 >= total,
+            |(_, last)| last + 1 >= total,
+        );
+        let near_top = y <= 8.0 && at_first_page;
+        let near_bottom = (max_scroll <= 2.0 || y >= max_scroll - 8.0) && at_last_page;
         at_top_scroll.set(near_top);
         at_bottom_scroll.set(near_bottom);
         if max_scroll <= 1.0 {
@@ -433,9 +447,9 @@ pub(super) fn scroll_reader_view(
         if y <= 2.0 && mounted_at.elapsed() < Duration::from_millis(180) {
             return;
         }
-        let estimated = if y <= 2.0 {
+        let estimated = if y <= 2.0 && at_first_page {
             Some(0usize)
-        } else if y >= max_scroll - 2.0 {
+        } else if y >= max_scroll - 2.0 && at_last_page {
             Some(total.saturating_sub(1))
         } else if last_viewable_scroll.get().is_none() {
             let ratio = (y / max_scroll).clamp(0.0, 1.0);
@@ -457,6 +471,7 @@ pub(super) fn scroll_reader_view(
             );
         }
     })
+    .scrollbar(false)
     .element_ref(&scroll_list_ref)
     .flex_1()
     .w_full();
@@ -484,14 +499,16 @@ pub(super) fn scroll_reader_view(
                 pull_end.spring(0.0, drag_release_spring());
             }
             if !e.cancelled {
-                if (e.translation.y.0 <= -68.0 || e.velocity_y <= -380.0)
+                if at_bottom_pan.get()
+                    && (e.translation.y.0 <= -68.0 || e.velocity_y <= -380.0)
                     && untracked(|| (h_pan_next.has_next_chapter)())
                 {
                     let hn = h_pan_next.clone();
                     spawn(async move {
                         (hn.next_chapter)();
                     });
-                } else if (e.translation.y.0 >= 68.0 || e.velocity_y >= 380.0)
+                } else if at_top_pan.get()
+                    && (e.translation.y.0 >= 68.0 || e.velocity_y >= 380.0)
                     && untracked(|| (h_pan_next.has_prev_chapter)())
                 {
                     let hp = h_pan_next.clone();
