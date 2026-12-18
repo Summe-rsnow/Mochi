@@ -7,7 +7,7 @@ on:
 
 jobs:
   ci:
-    uses: Summe-rsnow/Bento/.github/workflows/reusable-ci.yml@v2.1.1
+    uses: Summe-rsnow/Bento/.github/workflows/reusable-ci.yml@v2.1.2
     with:
       run-linux: true
       run-windows: true
