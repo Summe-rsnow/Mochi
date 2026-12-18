@@ -88,6 +88,24 @@ pub fn set_reader_orientation_lock(lock: ReaderOrientationLock) {
     }
 }
 
+/// Builds a reactive NSH `StatusBarSetting` synchronizing system status bar visibility and
+/// foreground contrast with the reader's immersive HUD toggle and `is_reduced_motion()`.
+pub fn reader_immersive_status_bar(
+    hud_visible: bool,
+    light_foreground: bool,
+    reduced_motion: bool,
+) -> nsh_core::StatusBarSetting {
+    let fg = if light_foreground {
+        nsh_core::StatusBarStyle::Light
+    } else {
+        nsh_core::StatusBarStyle::Dark
+    };
+    nsh_core::StatusBarSetting::default()
+        .foreground(fg)
+        .hidden(!hud_visible)
+        .animated(!reduced_motion)
+}
+
 /// Lightweight chapter entry displayed in the reader's chapter picker popover.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReaderChapterInfo {

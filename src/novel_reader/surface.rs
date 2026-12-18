@@ -4,15 +4,18 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use bento::motion::{drag_release_spring, drag_release_spring_with_velocity, is_reduced_motion};
+use bento::shell::is_mobile_platform;
 use bento::ui::{icons, radius};
 use nsh_base::button;
+use nsh_core::Haptic;
 use nsh_core::LineHeight;
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 
 use crate::hud::reader_focus_ring;
 use crate::i18n::tr;
-use crate::novel::{NovelBlock, NovelColumns, NovelPageSlice};
+use crate::novel::{NovelBlock, NovelColumns, NovelPageMode, NovelPageSlice};
 
 use super::{NovelReaderHost, SpreadSnapshot, reader_safe_insets};
 
@@ -226,6 +229,10 @@ pub(super) fn novel_paginated_surface(
     let h_l2 = host.clone();
     let h_bg3 = host.clone();
     let h_l3 = host.clone();
+    let h_touch_move = host.clone();
+    let curr_x_move = curr_x;
+    let curr_x_release = curr_x;
+    let curr_x_term = curr_x;
     let h_hud = host;
 
     view()
@@ -248,6 +255,26 @@ pub(super) fn novel_paginated_surface(
         .on_responder_grant(move |_: &ResponderEvent| {
             dm_touch_grant.set(true);
         })
+        .on_responder_move(move |e: &ResponderEvent| {
+            if is_reduced_motion() {
+                return;
+            }
+            let mode = untracked(|| (h_touch_move.settings)().page_mode);
+            if mode == NovelPageMode::Slide || mode == NovelPageMode::Cover {
+                let raw_dx = e.gesture.delta.x.0;
+                let total = pages.with_untracked(Vec::len);
+                let cur = page_idx.get_untracked();
+                let ch_idx = untracked(|| (h_touch_move.chapter_index)());
+                let at_start = cur == 0 && ch_idx == 0;
+                let at_end = cur + 1 >= total;
+                let damped = if (raw_dx > 0.0 && at_start) || (raw_dx < 0.0 && at_end) {
+                    (raw_dx * 0.25).clamp(-60.0, 60.0)
+                } else {
+                    raw_dx.clamp(-180.0, 180.0)
+                };
+                curr_x_move.set(damped);
+            }
+        })
         .on_responder_release(move |e: &ResponderEvent| {
             ss_touch_end.set(None);
             sl_touch_end.set(None);
@@ -255,7 +282,8 @@ pub(super) fn novel_paginated_surface(
             let dx = e.gesture.delta.x.0;
             let dy = e.gesture.delta.y.0;
             let vx = e.gesture.vx;
-            if (dx.abs() >= 36.0 || vx.abs() >= 350.0) && dx.abs() > dy.abs() * 1.1 {
+            let turned = (dx.abs() >= 36.0 || vx.abs() >= 350.0) && dx.abs() > dy.abs() * 1.1;
+            if turned {
                 let now = std::time::Instant::now();
                 let allow = st_touch_end.get().is_none_or(|prev| {
                     now.duration_since(prev) >= std::time::Duration::from_millis(180)
@@ -263,6 +291,9 @@ pub(super) fn novel_paginated_surface(
                 if allow {
                     st_touch_end.set(Some(now));
                     let go_next = if dx.abs() >= 36.0 { dx < 0.0 } else { vx < 0.0 };
+                    if is_mobile_platform() {
+                        haptic(Haptic::Selection);
+                    }
                     let fn_defer = fn_touch_end.clone();
                     let fp_defer = fp_touch_end.clone();
                     spawn(async move {
@@ -272,13 +303,24 @@ pub(super) fn novel_paginated_surface(
                             fp_defer(-1);
                         }
                     });
+                    return;
                 }
+            }
+            if is_reduced_motion() {
+                curr_x_release.set(0.0);
+            } else {
+                curr_x_release.spring(0.0, drag_release_spring_with_velocity(vx));
             }
         })
         .on_responder_terminate(move |_: &ResponderEvent| {
             ss_touch_term.set(None);
             sl_touch_term.set(None);
             dm_touch_term.set(false);
+            if is_reduced_motion() {
+                curr_x_term.set(0.0);
+            } else {
+                curr_x_term.spring(0.0, drag_release_spring());
+            }
         })
         .on_press_down(move |e: &PressEvent| {
             let pos = (e.page_position.x.0, e.page_position.y.0);

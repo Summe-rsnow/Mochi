@@ -107,7 +107,7 @@ pub(super) fn quick_settings_popover(
         )
     };
 
-    let reset_h = if is_mobile { 44.0 } else { 28.0 };
+    let reset_h = if is_mobile { 48.0 } else { 28.0 };
 
     let mut wrap = view().window_drag(false).flex_shrink_0();
     if !is_mobile {

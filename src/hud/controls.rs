@@ -136,7 +136,7 @@ where
     T: Into<SharedString>,
 {
     let is_mobile = is_mobile_platform();
-    let btn_sz = if is_mobile { 44.0 } else { 32.0 };
+    let btn_sz = if is_mobile { 48.0 } else { 32.0 };
     let tip = move || -> SharedString { tooltip_label().into() };
     let mut wrap = view().window_drag(false).flex_shrink_0();
     if !is_mobile {

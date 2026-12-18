@@ -4,7 +4,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use bento::motion::{drag_release_spring, drag_release_spring_with_velocity, is_reduced_motion};
+use bento::shell::is_mobile_platform;
 use bento::ui::{icons, radius};
+use nsh_core::Haptic;
 use nsh_core::prelude::*;
 
 use crate::hud::{reader_color, reader_svg_icon};
@@ -139,6 +142,18 @@ pub(super) fn pageflip_reader_view(
     let swipe_last: Rc<Cell<Option<(f32, f32)>>> = Rc::new(Cell::new(None));
     let drag_moved: Rc<Cell<bool>> = Rc::new(Cell::new(false));
     let last_swipe_turn: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
+    let swipe_drag_x = animated_value(0.0_f32);
+    let swipe_drag_x_move = swipe_drag_x;
+    let swipe_drag_x_end = swipe_drag_x;
+    let swipe_drag_x_term = swipe_drag_x;
+    let swipe_drag_x_eff = swipe_drag_x;
+    let h_touch_move = host.clone();
+
+    effect(move || {
+        if is_reduced_motion() {
+            swipe_drag_x_eff.set(0.0);
+        }
+    });
 
     let dl_down = Rc::clone(&drag_last);
     let ss_down = Rc::clone(&swipe_start);
@@ -231,6 +246,30 @@ pub(super) fn pageflip_reader_view(
                 } else {
                     dl_touch_move.set(Some((x, y)));
                 }
+            } else if !is_reduced_motion() {
+                let raw_dx = e.gesture.delta.x.0;
+                let cur = untracked(|| (h_touch_move.page)());
+                let total = image_count.get_untracked();
+                let rtl = untracked(|| (h_touch_move.rtl)());
+                let at_start = cur == 0 && !untracked(|| (h_touch_move.has_prev_chapter)());
+                let step = if untracked(|| h_touch_move.is_double()) {
+                    2
+                } else {
+                    1
+                };
+                let at_end =
+                    (cur + step >= total) && !untracked(|| (h_touch_move.has_next_chapter)());
+                let pushing_edge = if rtl {
+                    (raw_dx < 0.0 && at_start) || (raw_dx > 0.0 && at_end)
+                } else {
+                    (raw_dx > 0.0 && at_start) || (raw_dx < 0.0 && at_end)
+                };
+                let damped = if pushing_edge {
+                    (raw_dx * 0.28).clamp(-64.0, 64.0)
+                } else {
+                    raw_dx.clamp(-180.0, 180.0)
+                };
+                swipe_drag_x_move.set(damped);
             }
         })
         .on_responder_release(move |e: &ResponderEvent| {
@@ -238,10 +277,15 @@ pub(super) fn pageflip_reader_view(
             ss_touch_end.set(None);
             sl_touch_end.set(None);
             dm_touch_end.set(true);
+            let vx = e.gesture.vx;
+            if is_reduced_motion() {
+                swipe_drag_x_end.set(0.0);
+            } else {
+                swipe_drag_x_end.spring(0.0, drag_release_spring_with_velocity(vx));
+            }
             if zoom.get_untracked() <= 1.0 {
                 let dx = e.gesture.delta.x.0;
                 let dy = e.gesture.delta.y.0;
-                let vx = e.gesture.vx;
                 if (dx.abs() >= 36.0 || vx.abs() >= 350.0) && dx.abs() > dy.abs() * 1.1 {
                     let now = Instant::now();
                     let allow = st_touch_end
@@ -250,6 +294,9 @@ pub(super) fn pageflip_reader_view(
                     if allow {
                         st_touch_end.set(Some(now));
                         let go_next = if dx.abs() >= 36.0 { dx < 0.0 } else { vx < 0.0 };
+                        if is_mobile_platform() {
+                            haptic(Haptic::Selection);
+                        }
                         let h_defer = h_touch_end.clone();
                         // Defer page/chapter switch out of on_responder_release so the
                         // touch responder finishes releasing cleanly before loading unmounts this view.
@@ -269,6 +316,11 @@ pub(super) fn pageflip_reader_view(
             ss_touch_term.set(None);
             sl_touch_term.set(None);
             dm_touch_term.set(false);
+            if is_reduced_motion() {
+                swipe_drag_x_term.set(0.0);
+            } else {
+                swipe_drag_x_term.spring(0.0, drag_release_spring());
+            }
         })
         .on_press_down(move |e: &PressEvent| {
             let pos = (e.page_position.x.0, e.page_position.y.0);
@@ -350,52 +402,62 @@ pub(super) fn pageflip_reader_view(
                 .translate_x(move || px(pan.get().0))
                 .translate_y(move || px(pan.get().1))
                 .child(
-                    when(
-                        move || h_dbl.is_double(),
-                        move || {
-                            let h_l = h_spread.clone();
-                            let h_r = h_spread.clone();
-                            let left_idx = move || {
-                                let p = (h_l.page)();
-                                if (h_l.rtl)() { p + 1 } else { p }
-                            };
-                            let right_idx = move || {
-                                let p = (h_r.page)();
-                                if (h_r.rtl)() { p } else { p + 1 }
-                            };
-                            view()
-                                .w_full()
-                                .h_full()
-                                .flex_row()
-                                .items_center()
-                                .justify_center()
-                                .gap_2()
-                                .px_2()
-                                .child(spread_slot_view(
-                                    h_spread.clone(),
-                                    image_count,
-                                    viewport,
-                                    left_idx,
-                                ))
-                                .child(spread_slot_view(
-                                    h_spread.clone(),
-                                    image_count,
-                                    viewport,
-                                    right_idx,
-                                ))
-                        },
-                    )
-                    .otherwise(move || {
-                        let h_p = h_single.clone();
-                        view()
-                            .w_full()
-                            .h_full()
-                            .items_center()
-                            .justify_center()
-                            .child(single_page_view(h_single.clone(), viewport, move || {
-                                (h_p.page)()
-                            }))
-                    }),
+                    view()
+                        .w_full()
+                        .h_full()
+                        .items_center()
+                        .justify_center()
+                        .bind_translate_x(&swipe_drag_x)
+                        .child(
+                            when(
+                                move || h_dbl.is_double(),
+                                move || {
+                                    let h_l = h_spread.clone();
+                                    let h_r = h_spread.clone();
+                                    let left_idx = move || {
+                                        let p = (h_l.page)();
+                                        if (h_l.rtl)() { p + 1 } else { p }
+                                    };
+                                    let right_idx = move || {
+                                        let p = (h_r.page)();
+                                        if (h_r.rtl)() { p } else { p + 1 }
+                                    };
+                                    view()
+                                        .w_full()
+                                        .h_full()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_center()
+                                        .gap_2()
+                                        .px_2()
+                                        .child(spread_slot_view(
+                                            h_spread.clone(),
+                                            image_count,
+                                            viewport,
+                                            left_idx,
+                                        ))
+                                        .child(spread_slot_view(
+                                            h_spread.clone(),
+                                            image_count,
+                                            viewport,
+                                            right_idx,
+                                        ))
+                                },
+                            )
+                            .otherwise(move || {
+                                let h_p = h_single.clone();
+                                view()
+                                    .w_full()
+                                    .h_full()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(single_page_view(
+                                        h_single.clone(),
+                                        viewport,
+                                        move || (h_p.page)(),
+                                    ))
+                            }),
+                        ),
                 ),
         )
         .child(

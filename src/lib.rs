@@ -18,7 +18,8 @@ pub use image_cache::{
 pub use manga_reader::{MangaReaderHost, manga_reader_screen, manga_reader_screen_with_hooks};
 pub use models::{
     FitMode, NovelReaderSettings, PageLayout, ReaderChapterInfo, ReaderImageHooks,
-    ReaderOrientationLock, ReadingMode, reader_orientation_lock, set_reader_orientation_lock,
+    ReaderOrientationLock, ReadingMode, reader_immersive_status_bar, reader_orientation_lock,
+    set_reader_orientation_lock,
 };
 pub use novel::{
     NovelBlock, NovelColumns, NovelPageMode, NovelPageSlice, NovelThemePreset,
