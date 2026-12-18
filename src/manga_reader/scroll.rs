@@ -5,20 +5,20 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use bento::motion::{
-    drag_release_spring, effective_duration_for, effective_scale, is_reduced_motion, MotionToken,
-    PRESS_SCALE,
+    MotionToken, PRESS_SCALE, drag_release_spring, effective_duration_for, effective_scale,
+    is_reduced_motion,
 };
 use bento::ui::{icons, radius};
 use nsh_base::{button, theme};
-use nsh_core::prelude::*;
 use nsh_core::PanActivation;
+use nsh_core::prelude::*;
 
 use crate::hud::{reader_color, reader_dark, reader_focus_ring, reader_svg_icon};
 use crate::i18n::tr;
 use crate::models::FitMode;
 
 use super::{
-    fit_height_for_scroll, fit_max_width_for_scroll, fit_width_for_scroll, MangaReaderHost,
+    MangaReaderHost, fit_height_for_scroll, fit_max_width_for_scroll, fit_width_for_scroll,
 };
 
 fn dispatch_page_requests(
@@ -40,11 +40,7 @@ fn dispatch_page_requests(
             prio(&visible);
         }
         // Foreground visible pages always request before prefetch window.
-        for path in imgs
-            .iter()
-            .take(clamped_last + 1)
-            .skip(clamped_first)
-        {
+        for path in imgs.iter().take(clamped_last + 1).skip(clamped_first) {
             (host.request_image)(path);
         }
         if !prefetch_paused.get_untracked() && clamped_last + 1 < imgs.len() {
@@ -429,14 +425,13 @@ pub(super) fn scroll_reader_view(
         let max_scroll = (e.content_size.height.0 - e.size.height.0).max(0.0);
         let y = e.offset.y.0;
         let viewable = last_viewable_range_scroll.get();
-        let at_first_page = viewable.map_or(
-            untracked(|| (h_scroll.page)()) == 0,
-            |(first, _)| first == 0,
-        );
-        let at_last_page = viewable.map_or(
-            untracked(|| (h_scroll.page)()) + 1 >= total,
-            |(_, last)| last + 1 >= total,
-        );
+        let at_first_page = viewable.map_or(untracked(|| (h_scroll.page)()) == 0, |(first, _)| {
+            first == 0
+        });
+        let at_last_page = viewable
+            .map_or(untracked(|| (h_scroll.page)()) + 1 >= total, |(_, last)| {
+                last + 1 >= total
+            });
         let near_top = y <= 8.0 && at_first_page;
         let near_bottom = (max_scroll <= 2.0 || y >= max_scroll - 8.0) && at_last_page;
         at_top_scroll.set(near_top);

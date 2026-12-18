@@ -11,8 +11,8 @@ pub use status_bar::*;
 pub use window_controls::*;
 
 use bento::motion::{
-    effective_duration_for, is_reduced_motion, MotionToken, OVERLAY_ENTER_MS,
-    TOOLTIP_INTENT_DELAY_MS,
+    MotionToken, OVERLAY_ENTER_MS, TOOLTIP_INTENT_DELAY_MS, effective_duration_for,
+    is_reduced_motion,
 };
 use bento::ui::{color, radius, styled_popover};
 use nsh_base::{theme, tooltip};
@@ -38,8 +38,20 @@ pub fn reader_focus_ring(s: StyleRefinement) -> StyleRefinement {
 }
 
 fn overlay_fade_scale_endpoint(s: StyleRefinement) -> StyleRefinement {
-    s.opacity(move || if is_reduced_motion() { 1.0_f32 } else { 0.0_f32 })
-        .scale(move || if is_reduced_motion() { 1.0_f32 } else { 0.96_f32 })
+    s.opacity(move || {
+        if is_reduced_motion() {
+            1.0_f32
+        } else {
+            0.0_f32
+        }
+    })
+    .scale(move || {
+        if is_reduced_motion() {
+            1.0_f32
+        } else {
+            0.96_f32
+        }
+    })
 }
 
 /// Compact dark-themed tooltip for reader HUD controls (`A04` 400ms intent delay + `O` fade).

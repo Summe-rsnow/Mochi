@@ -4,9 +4,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bento::bento_locale;
-use bento::motion::{effective_duration_for, effective_scale, MotionToken, PRESS_SCALE};
+use bento::motion::{MotionToken, PRESS_SCALE, effective_duration_for, effective_scale};
 use bento::ui::{icons, radius};
-use nsh_base::{button, theme, PopoverEvent};
+use nsh_base::{PopoverEvent, button, theme};
 use nsh_core::prelude::*;
 
 use crate::i18n::{pages_count, tr};
@@ -26,7 +26,11 @@ pub fn reader_chapter_picker(
     set_open: Rc<dyn Fn(bool)>,
     on_select: Rc<dyn Fn(usize, String)>,
 ) -> impl IntoElement {
-    let trigger_h = if bento::shell::is_mobile_platform() { 44.0 } else { 30.0 };
+    let trigger_h = if bento::shell::is_mobile_platform() {
+        44.0
+    } else {
+        30.0
+    };
     let trigger = button()
         .accessibility_label(move || Some(tr("ReaderChapters")))
         .h(px(trigger_h))
@@ -80,11 +84,7 @@ pub fn reader_chapter_picker(
                 flag_ef.set(false);
                 let target = untracked(|| {
                     let len = chs_memo.with_untracked(Vec::len);
-                    if len == 0 {
-                        0
-                    } else {
-                        (idx_ef)().min(len - 1)
-                    }
+                    if len == 0 { 0 } else { (idx_ef)().min(len - 1) }
                 });
                 let lr = list_ef.clone();
                 let flag_async = Rc::clone(&flag_ef);
@@ -138,108 +138,103 @@ pub fn reader_chapter_picker(
                                 let is_active3 = is_active.clone();
                                 let is_active4 = is_active.clone();
                                 let is_active5 = is_active.clone();
-                                view()
-                                    .w_full()
-                                    .py(px(2.0))
-                                    .child(
-                                        button()
-                                            .on_press(move || {
-                                                let i = at.index();
-                                                let id = untracked(|| {
-                                                    chs_memo.with_untracked(|v| {
-                                                        v.get(i)
-                                                            .map(|c| c.id.clone())
-                                                            .unwrap_or_default()
-                                                    })
-                                                });
-                                                close_fn(false);
-                                                sel_fn(i, id);
+                                view().w_full().py(px(2.0)).child(
+                                    button()
+                                        .on_press(move || {
+                                            let i = at.index();
+                                            let id = untracked(|| {
+                                                chs_memo.with_untracked(|v| {
+                                                    v.get(i)
+                                                        .map(|c| c.id.clone())
+                                                        .unwrap_or_default()
+                                                })
+                                            });
+                                            close_fn(false);
+                                            sel_fn(i, id);
+                                        })
+                                        .selected(is_active)
+                                        .accessibility_label(move || {
+                                            chs_memo.with(|v| {
+                                                v.get(at.index())
+                                                    .map(|c| SharedString::from(c.name.clone()))
                                             })
-                                            .selected(is_active)
-                                            .accessibility_label(move || {
+                                        })
+                                        .w_full()
+                                        .min_h(px(32.0))
+                                        .px_2p5()
+                                        .py_1p5()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_2()
+                                        .rounded(px(6.0))
+                                        .style_when(is_active2, |s| {
+                                            s.bg(move || reader_dark(theme().primary))
+                                        })
+                                        .hover(move |s| {
+                                            let is_active3 = is_active3.clone();
+                                            s.bg(move || {
+                                                if is_active3() {
+                                                    reader_dark(theme().primary)
+                                                } else {
+                                                    reader_color("reader-overlay-border")
+                                                }
+                                            })
+                                        })
+                                        .focus_visible(reader_focus_ring)
+                                        .child(
+                                            text(move || {
                                                 chs_memo.with(|v| {
                                                     v.get(at.index())
-                                                        .map(|c| SharedString::from(c.name.clone()))
+                                                        .map(|c| c.name.clone())
+                                                        .unwrap_or_default()
                                                 })
                                             })
-                                            .w_full()
-                                            .min_h(px(32.0))
-                                            .px_2p5()
-                                            .py_1p5()
-                                            .flex_row()
-                                            .items_center()
-                                            .justify_between()
-                                            .gap_2()
-                                            .rounded(px(6.0))
-                                            .style_when(is_active2, |s| {
-                                                s.bg(move || reader_dark(theme().primary))
-                                            })
-                                            .hover(move |s| {
-                                                let is_active3 = is_active3.clone();
-                                                s.bg(move || {
-                                                    if is_active3() {
-                                                        reader_dark(theme().primary)
-                                                    } else {
-                                                        reader_color("reader-overlay-border")
-                                                    }
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .number_of_lines(1)
+                                            .text_xs()
+                                            .text_color(move || {
+                                                if is_active4() {
+                                                    reader_dark(theme().primary_foreground)
+                                                } else {
+                                                    reader_color("reader-overlay-foreground")
+                                                }
+                                            }),
+                                        )
+                                        .child(when(
+                                            move || {
+                                                chs_memo.with(|v| {
+                                                    v.get(at.index())
+                                                        .is_some_and(|c| c.page_count.is_some())
                                                 })
-                                            })
-                                            .focus_visible(reader_focus_ring)
-                                            .child(
+                                            },
+                                            move || {
+                                                let is_active5 = is_active5.clone();
                                                 text(move || {
-                                                    chs_memo.with(|v| {
+                                                    let cnt = chs_memo.with(|v| {
                                                         v.get(at.index())
-                                                            .map(|c| c.name.clone())
-                                                            .unwrap_or_default()
-                                                    })
+                                                            .and_then(|c| c.page_count)
+                                                            .unwrap_or(0)
+                                                    });
+                                                    pages_count(bento_locale(), cnt)
                                                 })
-                                                .flex_1()
-                                                .min_w(px(0.0))
-                                                .number_of_lines(1)
                                                 .text_xs()
+                                                .tabular_nums()
                                                 .text_color(move || {
-                                                    if is_active4() {
+                                                    if is_active5() {
                                                         reader_dark(theme().primary_foreground)
                                                     } else {
-                                                        reader_color("reader-overlay-foreground")
+                                                        reader_color("reader-overlay-muted")
                                                     }
-                                                }),
-                                            )
-                                            .child(when(
-                                                move || {
-                                                    chs_memo.with(|v| {
-                                                        v.get(at.index())
-                                                            .is_some_and(|c| c.page_count.is_some())
-                                                    })
-                                                },
-                                                move || {
-                                                    let is_active5 = is_active5.clone();
-                                                    text(move || {
-                                                        let cnt = chs_memo.with(|v| {
-                                                            v.get(at.index())
-                                                                .and_then(|c| c.page_count)
-                                                                .unwrap_or(0)
-                                                        });
-                                                        pages_count(bento_locale(), cnt)
-                                                    })
-                                                    .text_xs()
-                                                    .tabular_nums()
-                                                    .text_color(move || {
-                                                        if is_active5() {
-                                                            reader_dark(theme().primary_foreground)
-                                                        } else {
-                                                            reader_color("reader-overlay-muted")
-                                                        }
-                                                    })
-                                                },
-                                            )),
-                                    )
+                                                })
+                                            },
+                                        )),
+                                )
                             },
                         )
                         .keys(move || {
-                            chs_memo.with(|v| {
-                                v.iter().map(|c| c.id.clone()).collect::<Vec<_>>()
-                            })
+                            chs_memo.with(|v| v.iter().map(|c| c.id.clone()).collect::<Vec<_>>())
                         })
                         .estimated_item_size(px(36.0))
                         .initial_scroll_index(untracked(|| {

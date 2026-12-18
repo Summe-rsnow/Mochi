@@ -1,12 +1,12 @@
 //! Page indicator pill trigger and page-jump input popover for the manga reader.
 
 use bento::motion::{
-    effective_duration_for, effective_scale, is_reduced_motion, MotionToken, PRESS_ICON_SCALE,
-    PRESS_SCALE,
+    MotionToken, PRESS_ICON_SCALE, PRESS_SCALE, effective_duration_for, effective_scale,
+    is_reduced_motion,
 };
 use bento::shell::is_mobile_platform;
 use bento::ui::icons;
-use nsh_base::{button, input, theme, PopoverEvent};
+use nsh_base::{PopoverEvent, button, input, theme};
 use nsh_core::element::StyleRefinement;
 use nsh_core::prelude::*;
 
@@ -168,9 +168,7 @@ pub(super) fn page_jump_popover(
                             .border_color(move || reader_dark(theme().input))
                             .bg(move || reader_dark(theme().background))
                             .text_color(move || reader_color("reader-overlay-foreground"))
-                            .placeholder_color(move || {
-                                reader_color("reader-overlay-muted").dark
-                            })
+                            .placeholder_color(move || reader_color("reader-overlay-muted").dark)
                             .caret_color(move || reader_dark(theme().primary).dark)
                             .selection_color(move || {
                                 reader_dark(theme().primary).dark.opacity(0.32)
@@ -210,9 +208,7 @@ pub(super) fn page_jump_popover(
                                 .hover(|s| s.opacity(0.9))
                                 .transition_transform()
                                 .duration(move || effective_duration_for(MotionToken::Press))
-                                .active(|s| {
-                                    s.scale(move || effective_scale(PRESS_ICON_SCALE))
-                                })
+                                .active(|s| s.scale(move || effective_scale(PRESS_ICON_SCALE)))
                                 .focus_visible(reader_focus_ring)
                                 .child(reader_svg_icon(icons::CHECK, 14.0, move || {
                                     reader_dark(theme().primary_foreground)

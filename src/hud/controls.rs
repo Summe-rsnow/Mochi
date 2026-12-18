@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use bento::motion::{
-    effective_duration_for, effective_scale, MotionToken, OVERLAY_SHIFT_PT, PRESS_ICON_SCALE,
-    PRESS_SCALE,
+    MotionToken, OVERLAY_SHIFT_PT, PRESS_ICON_SCALE, PRESS_SCALE, effective_duration_for,
+    effective_scale,
 };
 use bento::shell::{
     effective_safe_insets, is_mobile_platform, is_window_fullscreen, set_window_fullscreen,
@@ -12,7 +12,7 @@ use bento::shell::{
 };
 use bento::ui::{icons, radius};
 use nsh_base::{button, switch, theme};
-use nsh_core::element::desktop::{title_bar, WindowRef};
+use nsh_core::element::desktop::{WindowRef, title_bar};
 use nsh_core::element::{AnyElement, ImageSrc, StyleRefinement};
 use nsh_core::prelude::*;
 
@@ -278,20 +278,18 @@ pub fn reader_top_bar(
                     move || prev_chapter(),
                 ))
                 .child(
-                    when(
-                        move || chapter_count() > 1,
-                        move || chapter_picker(),
-                    )
-                    .otherwise(move || {
-                        let name_fn = Rc::clone(&current_chapter_name);
-                        view().px_2().child(
-                            text(move || name_fn())
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .number_of_lines(1)
-                                .text_color(move || reader_color("reader-overlay-foreground")),
-                        )
-                    }),
+                    when(move || chapter_count() > 1, move || chapter_picker()).otherwise(
+                        move || {
+                            let name_fn = Rc::clone(&current_chapter_name);
+                            view().px_2().child(
+                                text(move || name_fn())
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .number_of_lines(1)
+                                    .text_color(move || reader_color("reader-overlay-foreground")),
+                            )
+                        },
+                    ),
                 )
                 .child(reader_icon_button(
                     icons::CHEVRONS_RIGHT,

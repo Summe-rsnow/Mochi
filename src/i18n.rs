@@ -38,9 +38,21 @@ mod tests {
         assert_eq!(t(BentoLocale::EnUs, "NovelThemeSepia"), "Sepia");
         assert_eq!(pages_count(BentoLocale::ZhCn, 18), "18 页");
         assert_eq!(pages_count(BentoLocale::EnUs, 18), "18 p");
-        assert_eq!(t(BentoLocale::ZhCn, "ReaderPullPrevChapter"), "继续下拉进入上一话");
-        assert_eq!(t(BentoLocale::EnUs, "ReaderPullPrevChapter"), "Pull down for previous chapter");
-        assert_eq!(t(BentoLocale::ZhCn, "ReaderReleasePrevChapter"), "松手进入上一话");
-        assert_eq!(t(BentoLocale::EnUs, "ReaderWheelPrevChapter"), "Keep scrolling up for previous chapter");
+        assert_eq!(
+            t(BentoLocale::ZhCn, "ReaderPullPrevChapter"),
+            "继续下拉进入上一话"
+        );
+        assert_eq!(
+            t(BentoLocale::EnUs, "ReaderPullPrevChapter"),
+            "Pull down for previous chapter"
+        );
+        assert_eq!(
+            t(BentoLocale::ZhCn, "ReaderReleasePrevChapter"),
+            "松手进入上一话"
+        );
+        assert_eq!(
+            t(BentoLocale::EnUs, "ReaderWheelPrevChapter"),
+            "Keep scrolling up for previous chapter"
+        );
     }
 }

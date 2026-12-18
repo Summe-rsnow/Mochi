@@ -6,15 +6,15 @@ use std::time::{Duration, Instant};
 
 use bento::ui::{icons, radius};
 use nsh_base::button;
+use nsh_core::LineHeight;
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
-use nsh_core::LineHeight;
 
 use crate::hud::reader_focus_ring;
 use crate::i18n::tr;
 use crate::novel::{NovelBlock, NovelColumns, NovelPageSlice};
 
-use super::{reader_safe_insets, NovelReaderHost, SpreadSnapshot};
+use super::{NovelReaderHost, SpreadSnapshot, reader_safe_insets};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn novel_scroll_surface(
@@ -115,7 +115,11 @@ pub(super) fn novel_scroll_surface(
                     let insets = reader_safe_insets();
                     let base = (h_vpad_bot.settings)().vertical_padding as f32;
                     let reserve = if (h_vpad_bot.show_status_bar)() {
-                        if bento::shell::is_mobile_platform() { 30.0 } else { 28.0 }
+                        if bento::shell::is_mobile_platform() {
+                            30.0
+                        } else {
+                            28.0
+                        }
                     } else {
                         8.0
                     };
@@ -229,13 +233,17 @@ pub(super) fn novel_paginated_surface(
         .h_full()
         .relative()
         .overflow_hidden()
-        .claim_touches(TouchClaim::on_move().capture().ask(move |req: &ClaimRequest| {
-            let dx = req.event.gesture.delta.x.0.abs();
-            let dy = req.event.gesture.delta.y.0.abs();
-            if dx > 10.0 && dx > dy * 1.1 {
-                req.claim();
-            }
-        }))
+        .claim_touches(
+            TouchClaim::on_move()
+                .capture()
+                .ask(move |req: &ClaimRequest| {
+                    let dx = req.event.gesture.delta.x.0.abs();
+                    let dy = req.event.gesture.delta.y.0.abs();
+                    if dx > 10.0 && dx > dy * 1.1 {
+                        req.claim();
+                    }
+                }),
+        )
         .keep_touches(true)
         .on_responder_grant(move |_: &ResponderEvent| {
             dm_touch_grant.set(true);
@@ -399,36 +407,21 @@ pub(super) fn novel_paginated_surface(
                 .left_0()
                 .right_0()
                 .flex_row()
-                .child(
-                    view()
-                        .w(relative(0.22))
-                        .h_full()
-                        .on_press(move || {
-                            if !dm_left.replace(false) {
-                                fp_left(-1);
-                            }
-                        }),
-                )
-                .child(
-                    view()
-                        .flex_1()
-                        .h_full()
-                        .on_press(move || {
-                            if !dm_center.replace(false) {
-                                (h_hud.toggle_hud)();
-                            }
-                        }),
-                )
-                .child(
-                    view()
-                        .w(relative(0.22))
-                        .h_full()
-                        .on_press(move || {
-                            if !dm_right.replace(false) {
-                                fn_right(1);
-                            }
-                        }),
-                ),
+                .child(view().w(relative(0.22)).h_full().on_press(move || {
+                    if !dm_left.replace(false) {
+                        fp_left(-1);
+                    }
+                }))
+                .child(view().flex_1().h_full().on_press(move || {
+                    if !dm_center.replace(false) {
+                        (h_hud.toggle_hud)();
+                    }
+                }))
+                .child(view().w(relative(0.22)).h_full().on_press(move || {
+                    if !dm_right.replace(false) {
+                        fn_right(1);
+                    }
+                })),
         )
 }
 
@@ -447,14 +440,16 @@ fn render_spread_sheet(
     view()
         .flex_1()
         .h_full()
-        .pt(move || {
-            px(reader_safe_insets().top + (h_vpad_top.settings)().vertical_padding as f32)
-        })
+        .pt(move || px(reader_safe_insets().top + (h_vpad_top.settings)().vertical_padding as f32))
         .pb(move || {
             let insets = reader_safe_insets();
             let base = (h_vpad_bot.settings)().vertical_padding as f32;
             let reserve = if (h_vpad_bot.show_status_bar)() {
-                if bento::shell::is_mobile_platform() { 30.0 } else { 24.0 }
+                if bento::shell::is_mobile_platform() {
+                    30.0
+                } else {
+                    24.0
+                }
             } else {
                 4.0
             };
@@ -488,12 +483,7 @@ fn render_spread_sheet(
                             .h_full()
                             .child(render_single_slice(h_left, left, lightbox_src)),
                     )
-                    .child(
-                        view()
-                            .w(px(1.0))
-                            .h_full()
-                            .bg(move || h_div.border()),
-                    )
+                    .child(view().w(px(1.0)).h_full().bg(move || h_div.border()))
                     .child(
                         view()
                             .flex_1()

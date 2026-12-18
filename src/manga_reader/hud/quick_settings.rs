@@ -3,11 +3,11 @@
 use std::rc::Rc;
 
 use bento::motion::{
-    effective_duration_for, effective_scale, MotionToken, PRESS_ICON_SCALE, PRESS_SCALE,
+    MotionToken, PRESS_ICON_SCALE, PRESS_SCALE, effective_duration_for, effective_scale,
 };
 use bento::shell::is_mobile_platform;
 use bento::ui::{icons, radius};
-use nsh_base::{button, PopoverEvent};
+use nsh_base::{PopoverEvent, button};
 use nsh_core::prelude::*;
 
 use crate::hud::{
@@ -18,7 +18,7 @@ use crate::hud::{
 use crate::i18n::tr;
 use crate::models::{FitMode, PageLayout, ReadingMode};
 
-use super::super::{clamp_zoom, MangaReaderHost};
+use super::super::{MangaReaderHost, clamp_zoom};
 
 pub(super) fn chapter_picker_popover(host: MangaReaderHost) -> impl IntoElement {
     let h_go = host.clone();
@@ -32,7 +32,10 @@ pub(super) fn chapter_picker_popover(host: MangaReaderHost) -> impl IntoElement 
     )
 }
 
-pub(super) fn quick_settings_row(label_key: &'static str, control: impl IntoElement) -> impl IntoElement {
+pub(super) fn quick_settings_row(
+    label_key: &'static str,
+    control: impl IntoElement,
+) -> impl IntoElement {
     view()
         .flex_row()
         .items_center()
@@ -65,9 +68,11 @@ pub(super) fn quick_settings_popover(
         .active(|s| s.scale(move || effective_scale(PRESS_ICON_SCALE)))
         .focus_visible(reader_focus_ring)
         .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
-        .child(reader_svg_icon(icons::SLIDERS, if is_mobile { 18.0 } else { 16.0 }, move || {
-            reader_color("reader-overlay-foreground")
-        }));
+        .child(reader_svg_icon(
+            icons::SLIDERS,
+            if is_mobile { 18.0 } else { 16.0 },
+            move || reader_color("reader-overlay-foreground"),
+        ));
 
     let h_open = host.clone();
     let h_open_ch = host.clone();
@@ -232,17 +237,11 @@ pub(super) fn quick_settings_popover(
                                     .justify_center()
                                     .rounded(radius)
                                     .border_1()
-                                    .border_color(move || {
-                                        reader_color("reader-overlay-border")
-                                    })
-                                    .hover(|s| {
-                                        s.bg(move || reader_color("reader-overlay-border"))
-                                    })
+                                    .border_color(move || reader_color("reader-overlay-border"))
+                                    .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
                                     .transition_transform()
                                     .duration(move || effective_duration_for(MotionToken::Press))
-                                    .active(|s| {
-                                        s.scale(move || effective_scale(PRESS_SCALE))
-                                    })
+                                    .active(|s| s.scale(move || effective_scale(PRESS_SCALE)))
                                     .focus_visible(reader_focus_ring)
                                     .child(
                                         text(move || {
@@ -251,9 +250,9 @@ pub(super) fn quick_settings_popover(
                                         })
                                         .text_xs()
                                         .tabular_nums()
-                                        .text_color(move || {
-                                            reader_color("reader-overlay-foreground")
-                                        }),
+                                        .text_color(
+                                            move || reader_color("reader-overlay-foreground"),
+                                        ),
                                     ),
                             )
                             .child(reader_icon_button(

@@ -5,18 +5,16 @@ mod quick_settings;
 
 use std::rc::Rc;
 
-use bento::motion::{is_reduced_motion, OVERLAY_SHIFT_PT};
+use bento::motion::{OVERLAY_SHIFT_PT, is_reduced_motion};
 use bento::shell::is_mobile_platform;
 use bento::ui::icons;
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;
 
-use crate::hud::{
-    bind_reader_overlay_entrance, reader_color, reader_icon_button, reader_top_bar,
-};
+use crate::hud::{bind_reader_overlay_entrance, reader_color, reader_icon_button, reader_top_bar};
 use crate::i18n::tr;
 
-use super::{reader_safe_insets, MangaReaderHost};
+use super::{MangaReaderHost, reader_safe_insets};
 use page_jump::page_jump_popover;
 use quick_settings::{chapter_picker_popover, quick_settings_popover};
 
@@ -63,7 +61,11 @@ pub(super) fn hud_bottom_pill(
     let h_save_page = host.clone();
     let h_save_cb = host.save_image;
 
-    let pill_py = if is_mobile_platform() { px(2.0) } else { px(4.0) };
+    let pill_py = if is_mobile_platform() {
+        px(2.0)
+    } else {
+        px(4.0)
+    };
 
     let pill = view()
         .test_id("reader-hud-bottom")

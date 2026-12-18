@@ -193,17 +193,21 @@ pub(super) fn pageflip_reader_view(
         .h_full()
         .relative()
         .overflow_hidden()
-        .claim_touches(TouchClaim::on_move().capture().ask(move |req: &ClaimRequest| {
-            let dx = req.event.gesture.delta.x.0.abs();
-            let dy = req.event.gesture.delta.y.0.abs();
-            if zoom.get_untracked() > 1.0 {
-                if dx > 6.0 || dy > 6.0 {
-                    req.claim();
-                }
-            } else if dx > 10.0 && dx > dy * 1.1 {
-                req.claim();
-            }
-        }))
+        .claim_touches(
+            TouchClaim::on_move()
+                .capture()
+                .ask(move |req: &ClaimRequest| {
+                    let dx = req.event.gesture.delta.x.0.abs();
+                    let dy = req.event.gesture.delta.y.0.abs();
+                    if zoom.get_untracked() > 1.0 {
+                        if dx > 6.0 || dy > 6.0 {
+                            req.claim();
+                        }
+                    } else if dx > 10.0 && dx > dy * 1.1 {
+                        req.claim();
+                    }
+                }),
+        )
         .keep_touches(true)
         .on_responder_grant(move |e: &ResponderEvent| {
             dm_touch_grant.set(true);
@@ -388,11 +392,9 @@ pub(super) fn pageflip_reader_view(
                             .h_full()
                             .items_center()
                             .justify_center()
-                            .child(single_page_view(
-                                h_single.clone(),
-                                viewport,
-                                move || (h_p.page)(),
-                            ))
+                            .child(single_page_view(h_single.clone(), viewport, move || {
+                                (h_p.page)()
+                            }))
                     }),
                 ),
         )
@@ -401,17 +403,12 @@ pub(super) fn pageflip_reader_view(
                 .absolute()
                 .inset_0()
                 .flex_row()
-                .child(
-                    view()
-                        .w(relative(0.25))
-                        .h_full()
-                        .on_press(move || {
-                            if !dm_left.replace(false) {
-                                let h = h_prev.clone();
-                                spawn(async move { (h.prev_page)() });
-                            }
-                        }),
-                )
+                .child(view().w(relative(0.25)).h_full().on_press(move || {
+                    if !dm_left.replace(false) {
+                        let h = h_prev.clone();
+                        spawn(async move { (h.prev_page)() });
+                    }
+                }))
                 .child(
                     view()
                         .test_id("reader-tap-toggle-hud")
@@ -423,16 +420,11 @@ pub(super) fn pageflip_reader_view(
                             }
                         }),
                 )
-                .child(
-                    view()
-                        .w(relative(0.25))
-                        .h_full()
-                        .on_press(move || {
-                            if !dm_right.replace(false) {
-                                let h = h_next.clone();
-                                spawn(async move { (h.next_page)() });
-                            }
-                        }),
-                ),
+                .child(view().w(relative(0.25)).h_full().on_press(move || {
+                    if !dm_right.replace(false) {
+                        let h = h_next.clone();
+                        spawn(async move { (h.next_page)() });
+                    }
+                })),
         )
 }

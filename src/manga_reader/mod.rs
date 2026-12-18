@@ -7,10 +7,12 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use bento::motion::{drag_release_spring, is_reduced_motion};
-use bento::shell::{is_window_fullscreen, set_window_fullscreen, toggle_window_fullscreen};
+use bento::shell::{
+    bind_aux_navigation, is_window_fullscreen, set_window_fullscreen, toggle_window_fullscreen,
+};
 use bento::ui::icons;
-use nsh_core::element::desktop::WindowRef;
 use nsh_core::element::ImageSrc;
+use nsh_core::element::desktop::WindowRef;
 use nsh_core::keymap::When;
 use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
@@ -18,7 +20,6 @@ use nsh_core::prelude::*;
 use crate::hud::{reader_color, reader_status_bar, reader_svg_icon};
 use crate::i18n::tr;
 use crate::models::{FitMode, PageLayout, ReaderChapterInfo, ReaderImageHooks, ReadingMode};
-
 
 mod hud;
 mod pageflip;
@@ -135,7 +136,6 @@ pub(super) fn reader_safe_insets() -> bento::shell::SafeInsets {
     bento::shell::effective_safe_insets()
 }
 
-
 /// Full-bleed immersive comic/manga reader supporting Scroll & PageFlip modes.
 pub fn manga_reader_screen(win: WindowRef, host: MangaReaderHost) -> impl IntoElement {
     manga_reader_screen_with_hooks(win, host, ReaderImageHooks::default())
@@ -167,9 +167,8 @@ pub fn manga_reader_screen_with_hooks(
 
     // §06 image/lifecycle hooks: cancel stale chapter decodes, pause prefetch & trim on background.
     let h_pf_act = host.clone();
-    let prefetch_paused = computed(move || {
-        !(h_pf_act.is_active)() || lifecycle() == Lifecycle::Background
-    });
+    let prefetch_paused =
+        computed(move || !(h_pf_act.is_active)() || lifecycle() == Lifecycle::Background);
     if let Some(on_ch) = hooks.on_chapter_change.clone() {
         let h_ch_hook = host.clone();
         let on_ch_clean = Rc::clone(&on_ch);
@@ -389,9 +388,10 @@ pub fn manga_reader_screen_with_hooks(
     let h_bot = host.clone();
     let h_sb_act = host.clone();
     let h_sb_vis = host.clone();
-    let h_sb_txt = host;
+    let h_sb_txt = host.clone();
+    let h_aux_back = host;
 
-    view()
+    let canvas = view()
         .test_id("reader-canvas")
         .flex_1()
         .w_full()
@@ -492,10 +492,7 @@ pub fn manga_reader_screen_with_hooks(
                         }
                     });
                 }
-            } else if at_top_wheel.get()
-                && dy < 0.0
-                && untracked(|| (h_wheel.has_prev_chapter)())
-            {
+            } else if at_top_wheel.get() && dy < 0.0 && untracked(|| (h_wheel.has_prev_chapter)()) {
                 let now = Instant::now();
                 let expired = last_wheel_overscroll
                     .get()
@@ -620,13 +617,9 @@ pub fn manga_reader_screen_with_hooks(
                                     .child(reader_svg_icon(icons::IMAGE, 32.0, move || {
                                         reader_color("reader-overlay-muted")
                                     }))
-                                    .child(
-                                        text(move || tr("ReaderNoImages"))
-                                            .text_sm()
-                                            .text_color(move || {
-                                                reader_color("reader-overlay-foreground")
-                                            }),
-                                    )
+                                    .child(text(move || tr("ReaderNoImages")).text_sm().text_color(
+                                        move || reader_color("reader-overlay-foreground"),
+                                    ))
                             },
                         )
                         .otherwise(move || {
@@ -724,5 +717,7 @@ pub fn manga_reader_screen_with_hooks(
                 }
             }),
             Rc::new(|| reader_color("reader-overlay-muted")),
-        ))
+        ));
+
+    bind_aux_navigation(canvas, move || (h_aux_back.go_back)(), || {})
 }

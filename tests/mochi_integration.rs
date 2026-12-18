@@ -1,20 +1,20 @@
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+use bento::DEFAULT_THEME_JSON;
 use bento::motion::set_simulated_reduce_motion;
 use bento::shell::desktop_window;
-use bento::DEFAULT_THEME_JSON;
-use nsh_base::button;
 use mochi::hud::{
     apply_frameless_reader_chrome, bind_frameless_reader_chrome, reader_icon_button,
     reader_segmented_group, reader_segmented_item, reader_status_bar, reader_toggle_switch,
 };
 use mochi::novel::{NovelBlock, NovelPageMode};
 use mochi::{
-    manga_reader_screen, manga_reader_screen_with_hooks, novel_reader_screen,
-    ChapterRequestGate, FitMode, MangaReaderHost, NovelReaderHost, NovelReaderSettings,
-    PageLayout, ReaderChapterInfo, ReaderImageHooks, ReadingMode,
+    ChapterRequestGate, FitMode, MangaReaderHost, NovelReaderHost, NovelReaderSettings, PageLayout,
+    ReaderChapterInfo, ReaderImageHooks, ReadingMode, manga_reader_screen,
+    manga_reader_screen_with_hooks, novel_reader_screen,
 };
+use nsh_base::button;
 use nsh_core::desktop::{DesktopCommand, WindowFrameStyle};
 use nsh_core::element::desktop::current_window;
 use nsh_core::element::{
@@ -25,7 +25,7 @@ use nsh_core::platform::{Idiom, Lifecycle, Os};
 use nsh_core::prelude::*;
 use nsh_core::{Command, MountItem};
 use nsh_engine::{EngineConfig, Environment, Size};
-use nsh_testing::{windowed_root_with, Headless};
+use nsh_testing::{Headless, windowed_root_with};
 
 #[derive(Clone)]
 struct HarnessProps<T: Clone + Send + Sync + 'static>(Option<T>);
@@ -83,162 +83,154 @@ impl Component for MangaHarness {
     fn view(props: Self::Props, _: Scope<Self::Event>) -> impl IntoElement {
         bento::set_bento_locale(bento::BentoLocale::EnUs);
         let args = props.0.expect("MangaHarnessArgs");
-        desktop_window(
-            "MochiMangaTest",
-            640.0,
-            480.0,
-            48.0,
-            move || {
-                let win = current_window();
-                let ev = args.events.clone();
-                let pages: Vec<String> = (0..args.page_count)
-                    .map(|i| format!("page-{i}.png"))
-                    .collect();
-                let images_sig = signal(pages);
-                let page_sig = signal(args.initial_page);
-                let mode_sig = signal(args.initial_mode);
-                let layout_sig = signal(PageLayout::Single);
-                let fit_sig = signal(FitMode::Width);
-                let rtl_sig = signal(false);
-                let ch_idx_sig = signal(1usize);
-                let hud_sig = signal(true);
-                let cp_open = signal(false);
-                let qs_open = signal(false);
-                let status_bar_sig = signal(true);
-                let scroll_gap_sig = signal(true);
+        desktop_window("MochiMangaTest", 640.0, 480.0, 48.0, move || {
+            let win = current_window();
+            let ev = args.events.clone();
+            let pages: Vec<String> = (0..args.page_count)
+                .map(|i| format!("page-{i}.png"))
+                .collect();
+            let images_sig = signal(pages);
+            let page_sig = signal(args.initial_page);
+            let mode_sig = signal(args.initial_mode);
+            let layout_sig = signal(PageLayout::Single);
+            let fit_sig = signal(FitMode::Width);
+            let rtl_sig = signal(false);
+            let ch_idx_sig = signal(1usize);
+            let hud_sig = signal(true);
+            let cp_open = signal(false);
+            let qs_open = signal(false);
+            let status_bar_sig = signal(true);
+            let scroll_gap_sig = signal(true);
 
-                let chapters = vec![
-                    ReaderChapterInfo {
-                        id: "ch1".into(),
-                        name: "Chapter 1".into(),
-                        page_count: Some(4),
-                    },
-                    ReaderChapterInfo {
-                        id: "ch2".into(),
-                        name: "Chapter 2".into(),
-                        page_count: Some(args.page_count as u32),
-                    },
-                    ReaderChapterInfo {
-                        id: "ch3".into(),
-                        name: "Chapter 3".into(),
-                        page_count: Some(6),
-                    },
-                ];
-                let chs_rc = Rc::new(chapters);
+            let chapters = vec![
+                ReaderChapterInfo {
+                    id: "ch1".into(),
+                    name: "Chapter 1".into(),
+                    page_count: Some(4),
+                },
+                ReaderChapterInfo {
+                    id: "ch2".into(),
+                    name: "Chapter 2".into(),
+                    page_count: Some(args.page_count as u32),
+                },
+                ReaderChapterInfo {
+                    id: "ch3".into(),
+                    name: "Chapter 3".into(),
+                    page_count: Some(6),
+                },
+            ];
+            let chs_rc = Rc::new(chapters);
 
-                // Exercise frameless reader chrome toggle on the desktop window.
-                let chrome_active = signal(true);
-                bind_frameless_reader_chrome(win.clone(), move || chrome_active.get());
+            // Exercise frameless reader chrome toggle on the desktop window.
+            let chrome_active = signal(true);
+            bind_frameless_reader_chrome(win.clone(), move || chrome_active.get());
 
-                let ev_prev = ev.clone();
-                let ev_prev_end = ev.clone();
-                let ev_next = ev.clone();
-                let ev_save = ev.clone();
-                let ev_back = ev;
-                let chs_list = Rc::clone(&chs_rc);
-                let chs_name = Rc::clone(&chs_rc);
+            let ev_prev = ev.clone();
+            let ev_prev_end = ev.clone();
+            let ev_next = ev.clone();
+            let ev_save = ev.clone();
+            let ev_back = ev;
+            let chs_list = Rc::clone(&chs_rc);
+            let chs_name = Rc::clone(&chs_rc);
 
-                let host = MangaReaderHost {
-                    is_active: Rc::new(|| true),
-                    loading: Rc::new(|| false),
-                    images: Rc::new(move || images_sig.get()),
-                    image_src: Rc::new(|_| {
-                        Some(ImageSrc::from("data:image/png;base64,iVBORw0KGgo="))
-                    }),
-                    request_image: Rc::new(|_| {}),
-                    page: Rc::new(move || page_sig.get()),
-                    set_page: Rc::new(move |p| page_sig.set(p)),
-                    prev_page: Rc::new({
-                        let ev_p = ev_prev_end.clone();
-                        move || {
-                            let cur = page_sig.get_untracked();
-                            if cur == 0 {
-                                *ev_p.0.prev_chapter_at_end.lock().unwrap() += 1;
-                            } else {
-                                let step = if layout_sig.get_untracked() == PageLayout::Double {
-                                    2
-                                } else {
-                                    1
-                                };
-                                page_sig.set(cur.saturating_sub(step));
-                            }
-                        }
-                    }),
-                    next_page: Rc::new({
-                        let ev_n = ev_next.clone();
-                        move || {
-                            let total = images_sig.with_untracked(Vec::len);
-                            let cur = page_sig.get_untracked();
+            let host = MangaReaderHost {
+                is_active: Rc::new(|| true),
+                loading: Rc::new(|| false),
+                images: Rc::new(move || images_sig.get()),
+                image_src: Rc::new(|_| Some(ImageSrc::from("data:image/png;base64,iVBORw0KGgo="))),
+                request_image: Rc::new(|_| {}),
+                page: Rc::new(move || page_sig.get()),
+                set_page: Rc::new(move |p| page_sig.set(p)),
+                prev_page: Rc::new({
+                    let ev_p = ev_prev_end.clone();
+                    move || {
+                        let cur = page_sig.get_untracked();
+                        if cur == 0 {
+                            *ev_p.0.prev_chapter_at_end.lock().unwrap() += 1;
+                        } else {
                             let step = if layout_sig.get_untracked() == PageLayout::Double {
                                 2
                             } else {
                                 1
                             };
-                            if cur + step >= total {
-                                *ev_n.0.next_chapter.lock().unwrap() += 1;
-                            } else {
-                                page_sig.set(cur + step);
-                            }
+                            page_sig.set(cur.saturating_sub(step));
                         }
-                    }),
-                    mode: Rc::new(move || mode_sig.get()),
-                    set_mode: Rc::new(move |m| mode_sig.set(m)),
-                    layout: Rc::new(move || layout_sig.get()),
-                    set_layout: Rc::new(move |l| layout_sig.set(l)),
-                    fit_mode: Rc::new(move || fit_sig.get()),
-                    set_fit_mode: Rc::new(move |f| fit_sig.set(f)),
-                    rtl: Rc::new(move || rtl_sig.get()),
-                    set_rtl: Rc::new(move |r| rtl_sig.set(r)),
-                    chapters: Rc::new(move || (*chs_list).clone()),
-                    chapter_index: Rc::new(move || ch_idx_sig.get()),
-                    current_chapter_name: Rc::new(move || {
-                        chs_name
-                            .get(ch_idx_sig.get())
-                            .map(|c| c.name.clone())
-                            .unwrap_or_default()
-                    }),
-                    has_prev_chapter: Rc::new(move || ch_idx_sig.get() > 0),
-                    has_next_chapter: Rc::new(move || ch_idx_sig.get() + 1 < 3),
-                    prev_chapter: Rc::new(move || {
-                        *ev_prev.0.prev_chapter.lock().unwrap() += 1;
-                        ch_idx_sig.set(0);
-                    }),
-                    prev_chapter_at_end: Some(Rc::new(move || {
-                        *ev_prev_end.0.prev_chapter_at_end.lock().unwrap() += 1;
-                    })),
-                    next_chapter: Rc::new(move || {
-                        *ev_next.0.next_chapter.lock().unwrap() += 1;
-                        ch_idx_sig.set(2);
-                    }),
-                    go_to_chapter: Rc::new(move |idx| ch_idx_sig.set(idx)),
-                    hud_visible: Rc::new(move || hud_sig.get()),
-                    toggle_hud: Rc::new(move || hud_sig.update(|v| *v = !*v)),
-                    chapter_picker_open: Rc::new(move || cp_open.get()),
-                    set_chapter_picker_open: Rc::new(move |v| cp_open.set(v)),
-                    quick_settings_open: Rc::new(move || qs_open.get()),
-                    set_quick_settings_open: Rc::new(move |v| qs_open.set(v)),
-                    close_popovers: Rc::new(move || {
-                        let was = cp_open.get_untracked() || qs_open.get_untracked();
-                        cp_open.set(false);
-                        qs_open.set(false);
-                        was
-                    }),
-                    go_back: Rc::new(move || {
-                        *ev_back.0.went_back.lock().unwrap() += 1;
-                        chrome_active.set(false);
-                    }),
-                    show_status_bar: Rc::new(move || status_bar_sig.get()),
-                    set_show_status_bar: Rc::new(move |v| status_bar_sig.set(v)),
-                    scroll_gap: Rc::new(move || scroll_gap_sig.get()),
-                    set_scroll_gap: Rc::new(move |v| scroll_gap_sig.set(v)),
-                    save_image: Some(Rc::new(move |idx| {
-                        ev_save.0.saved_pages.lock().unwrap().push(idx);
-                    })),
-                };
+                    }
+                }),
+                next_page: Rc::new({
+                    let ev_n = ev_next.clone();
+                    move || {
+                        let total = images_sig.with_untracked(Vec::len);
+                        let cur = page_sig.get_untracked();
+                        let step = if layout_sig.get_untracked() == PageLayout::Double {
+                            2
+                        } else {
+                            1
+                        };
+                        if cur + step >= total {
+                            *ev_n.0.next_chapter.lock().unwrap() += 1;
+                        } else {
+                            page_sig.set(cur + step);
+                        }
+                    }
+                }),
+                mode: Rc::new(move || mode_sig.get()),
+                set_mode: Rc::new(move |m| mode_sig.set(m)),
+                layout: Rc::new(move || layout_sig.get()),
+                set_layout: Rc::new(move |l| layout_sig.set(l)),
+                fit_mode: Rc::new(move || fit_sig.get()),
+                set_fit_mode: Rc::new(move |f| fit_sig.set(f)),
+                rtl: Rc::new(move || rtl_sig.get()),
+                set_rtl: Rc::new(move |r| rtl_sig.set(r)),
+                chapters: Rc::new(move || (*chs_list).clone()),
+                chapter_index: Rc::new(move || ch_idx_sig.get()),
+                current_chapter_name: Rc::new(move || {
+                    chs_name
+                        .get(ch_idx_sig.get())
+                        .map(|c| c.name.clone())
+                        .unwrap_or_default()
+                }),
+                has_prev_chapter: Rc::new(move || ch_idx_sig.get() > 0),
+                has_next_chapter: Rc::new(move || ch_idx_sig.get() + 1 < 3),
+                prev_chapter: Rc::new(move || {
+                    *ev_prev.0.prev_chapter.lock().unwrap() += 1;
+                    ch_idx_sig.set(0);
+                }),
+                prev_chapter_at_end: Some(Rc::new(move || {
+                    *ev_prev_end.0.prev_chapter_at_end.lock().unwrap() += 1;
+                })),
+                next_chapter: Rc::new(move || {
+                    *ev_next.0.next_chapter.lock().unwrap() += 1;
+                    ch_idx_sig.set(2);
+                }),
+                go_to_chapter: Rc::new(move |idx| ch_idx_sig.set(idx)),
+                hud_visible: Rc::new(move || hud_sig.get()),
+                toggle_hud: Rc::new(move || hud_sig.update(|v| *v = !*v)),
+                chapter_picker_open: Rc::new(move || cp_open.get()),
+                set_chapter_picker_open: Rc::new(move |v| cp_open.set(v)),
+                quick_settings_open: Rc::new(move || qs_open.get()),
+                set_quick_settings_open: Rc::new(move |v| qs_open.set(v)),
+                close_popovers: Rc::new(move || {
+                    let was = cp_open.get_untracked() || qs_open.get_untracked();
+                    cp_open.set(false);
+                    qs_open.set(false);
+                    was
+                }),
+                go_back: Rc::new(move || {
+                    *ev_back.0.went_back.lock().unwrap() += 1;
+                    chrome_active.set(false);
+                }),
+                show_status_bar: Rc::new(move || status_bar_sig.get()),
+                set_show_status_bar: Rc::new(move |v| status_bar_sig.set(v)),
+                scroll_gap: Rc::new(move || scroll_gap_sig.get()),
+                set_scroll_gap: Rc::new(move |v| scroll_gap_sig.set(v)),
+                save_image: Some(Rc::new(move |idx| {
+                    ev_save.0.saved_pages.lock().unwrap().push(idx);
+                })),
+            };
 
-                manga_reader_screen(win, host)
-            },
-        )
+            manga_reader_screen(win, host)
+        })
     }
 }
 
@@ -639,9 +631,7 @@ impl Component for MangaHooksHarness {
                 is_active: Rc::new(|| true),
                 loading: Rc::new(|| false),
                 images: Rc::new(move || images_sig.get()),
-                image_src: Rc::new(|_| {
-                    Some(ImageSrc::from("data:image/png;base64,iVBORw0KGgo="))
-                }),
+                image_src: Rc::new(|_| Some(ImageSrc::from("data:image/png;base64,iVBORw0KGgo="))),
                 request_image: Rc::new(move |path| {
                     ev_req.0.requests.lock().unwrap().push(path.to_owned());
                 }),
@@ -901,7 +891,10 @@ fn novel_decimal_line_height_and_text_anchor_restore() -> Result<(), String> {
     app.press("label:Next")?;
     app.press("label:Next")?;
     let anchor_before = *probe_chk.0.last_offset.lock().unwrap();
-    assert!(anchor_before > 0, "expected char_offset > 0 after turning pages");
+    assert!(
+        anchor_before > 0,
+        "expected char_offset > 0 after turning pages"
+    );
 
     // Change font_size=26 & decimal line_height=185 (1.85x): anchor stays preserved, canvas layout unchanged.
     app.press("id:test-font-26-lh-185")?;
@@ -918,7 +911,8 @@ fn novel_decimal_line_height_and_text_anchor_restore() -> Result<(), String> {
 }
 
 #[test]
-fn manga_scroll_chapter_switch_cancels_requests_and_background_pauses_prefetch() -> Result<(), String> {
+fn manga_scroll_chapter_switch_cancels_requests_and_background_pauses_prefetch()
+-> Result<(), String> {
     let events = HookEvents::default();
     let ev_chk = events.clone();
     let root = Root::new::<MangaHooksHarness>(move || HarnessProps(Some(events.clone())));
@@ -945,6 +939,9 @@ fn manga_scroll_chapter_switch_cancels_requests_and_background_pauses_prefetch()
 
     // Returning to Lifecycle::Active unpauses prefetch.
     app.set_environment("active", |env| env.lifecycle = Lifecycle::Active)?;
-    assert_eq!(ev_chk.0.prefetch_paused.lock().unwrap().last(), Some(&false));
+    assert_eq!(
+        ev_chk.0.prefetch_paused.lock().unwrap().last(),
+        Some(&false)
+    );
     Ok(())
 }

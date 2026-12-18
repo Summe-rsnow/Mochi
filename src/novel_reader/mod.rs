@@ -7,12 +7,14 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use bento::motion::{is_reduced_motion, NAVIGATION_MS};
-use bento::shell::{is_window_fullscreen, set_window_fullscreen, toggle_window_fullscreen};
+use bento::motion::{NAVIGATION_MS, is_reduced_motion};
+use bento::shell::{
+    bind_aux_navigation, is_window_fullscreen, set_window_fullscreen, toggle_window_fullscreen,
+};
 use bento::ui::color;
 use nsh_base::theme;
-use nsh_core::element::desktop::WindowRef;
 use nsh_core::element::ImageSrc;
+use nsh_core::element::desktop::WindowRef;
 use nsh_core::keymap::When;
 use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
@@ -21,10 +23,9 @@ use crate::hud::reader_status_bar;
 use crate::i18n::tr;
 use crate::models::{NovelReaderSettings, ReaderChapterInfo, ReaderImageHooks};
 use crate::novel::{
-    align_page_for_columns, convert_blocks, find_page_for_offset, paginate_blocks_with_reserve,
     NovelBlock, NovelColumns, NovelPageMode, NovelPageSlice, NovelThemePreset,
+    align_page_for_columns, convert_blocks, find_page_for_offset, paginate_blocks_with_reserve,
 };
-
 
 mod hud;
 mod surface;
@@ -132,9 +133,8 @@ pub fn novel_reader_screen_with_hooks(
 
     // §06 image/lifecycle hooks: cancel chapter work on switch/unmount & pause on background.
     let h_life_act = host.clone();
-    let prefetch_paused = computed(move || {
-        !(h_life_act.is_active)() || lifecycle() == Lifecycle::Background
-    });
+    let prefetch_paused =
+        computed(move || !(h_life_act.is_active)() || lifecycle() == Lifecycle::Background);
     if let Some(on_ch) = hooks.on_chapter_change.clone() {
         let h_ch_hook = host.clone();
         let on_ch_clean = Rc::clone(&on_ch);
@@ -516,9 +516,10 @@ pub fn novel_reader_screen_with_hooks(
     let h_body = host.clone();
     let h_top = host.clone();
     let h_bottom = host.clone();
-    let h_lightbox = host;
+    let h_lightbox = host.clone();
+    let h_aux_back = host;
 
-    view()
+    let canvas = view()
         .test_id("novel-reader-canvas")
         .flex_1()
         .h_full()
@@ -577,15 +578,11 @@ pub fn novel_reader_screen_with_hooks(
                 move || (h_loading.loading)(),
                 move || {
                     let hm = h_load_muted.clone();
-                    view()
-                        .flex_1()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            text(move || tr("NovelLoading"))
-                                .text_sm()
-                                .text_color(move || hm.muted()),
-                        )
+                    view().flex_1().items_center().justify_center().child(
+                        text(move || tr("NovelLoading"))
+                            .text_sm()
+                            .text_color(move || hm.muted()),
+                    )
                 },
             )
             .otherwise(move || {
@@ -609,16 +606,11 @@ pub fn novel_reader_screen_with_hooks(
                     move || (h_err_check.error)().is_some(),
                     move || {
                         let he = h_err_text.clone();
-                        view()
-                            .flex_1()
-                            .items_center()
-                            .justify_center()
-                            .p_6()
-                            .child(
-                                text(move || (he.error)().unwrap_or_default())
-                                    .text_sm()
-                                    .text_color(move || theme().destructive),
-                            )
+                        view().flex_1().items_center().justify_center().p_6().child(
+                            text(move || (he.error)().unwrap_or_default())
+                                .text_sm()
+                                .text_color(move || theme().destructive),
+                        )
                     },
                 )
                 .otherwise(move || {
@@ -690,9 +682,8 @@ pub fn novel_reader_screen_with_hooks(
                 Rc::new(move || (h_sb_vis.show_status_bar)() && !(h_sb_vis.hud_visible)()),
                 Rc::new(move || {
                     let ci = (h_sb_txt.chapter_index)();
-                    let ch_name = chapters_memo.with(|chs| {
-                        chs.get(ci).map(|c| c.name.clone()).unwrap_or_default()
-                    });
+                    let ch_name = chapters_memo
+                        .with(|chs| chs.get(ci).map(|c| c.name.clone()).unwrap_or_default());
                     let total = pages.with(Vec::len);
                     let cur = if total == 0 {
                         0
@@ -708,5 +699,7 @@ pub fn novel_reader_screen_with_hooks(
                 Rc::new(move || h_sb_col.muted()),
             )
         })
-        .child(illustration_lightbox(h_lightbox, lightbox_src))
+        .child(illustration_lightbox(h_lightbox, lightbox_src));
+
+    bind_aux_navigation(canvas, move || (h_aux_back.go_back)(), || {})
 }

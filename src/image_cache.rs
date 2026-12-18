@@ -3,11 +3,11 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use bento::sanitize_filename_segment;
-use nsh_core::element::{pick_save_path, ImageSrc};
+use nsh_core::element::{ImageSrc, pick_save_path};
 use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::geometry::{px, size};
 
@@ -244,15 +244,14 @@ impl ImageLruCache {
 
     fn evict_one(&mut self) -> bool {
         while let Some((oldest, stamp)) = self.order.pop_front() {
-            let is_live = self
-                .entries
-                .get(&oldest)
-                .is_some_and(|e| e.stamp == stamp);
+            let is_live = self.entries.get(&oldest).is_some_and(|e| e.stamp == stamp);
             if !is_live {
                 continue;
             }
             if let Some(removed) = self.entries.remove(&oldest) {
-                self.total_bytes = self.total_bytes.saturating_sub(removed.image.data_url.len());
+                self.total_bytes = self
+                    .total_bytes
+                    .saturating_sub(removed.image.data_url.len());
                 self.total_decoded_bytes = self
                     .total_decoded_bytes
                     .saturating_sub(removed.decoded_bytes);
@@ -419,6 +418,113 @@ pub fn save_page_bytes_to_dirs(
     Err(last_err)
 }
 
+/// Bounded thread-safe L1 image cache wrapping [`ImageLruCache`] with a [`std::sync::Mutex`]
+/// so `Matcha` and `Mango` do not need to duplicate cache boilerplate or pull in `parking_lot`.
+pub struct BoundedImageCache {
+    inner: Mutex<ImageLruCache>,
+    max_entries: usize,
+    max_bytes: usize,
+    max_decoded_bytes: usize,
+}
+
+impl BoundedImageCache {
+    /// Standard Mochi L1 reader cache budget (`96` entries, `64 MiB` encoded, `256 MiB` decoded RGBA).
+    pub fn standard() -> Self {
+        Self::new(96, 64 * 1024 * 1024, 256 * 1024 * 1024)
+    }
+
+    pub fn new(max_entries: usize, max_bytes: usize, max_decoded_bytes: usize) -> Self {
+        Self {
+            inner: Mutex::new(ImageLruCache::with_decoded_budget(
+                max_entries,
+                max_bytes,
+                max_decoded_bytes,
+            )),
+            max_entries,
+            max_bytes,
+            max_decoded_bytes,
+        }
+    }
+
+    fn lock_inner(&self) -> std::sync::MutexGuard<'_, ImageLruCache> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn get(&self, key: &str) -> Option<CachedImage> {
+        self.lock_inner().get(key)
+    }
+
+    pub fn insert(&self, key: String, value: CachedImage) {
+        self.lock_inner().insert(key, value);
+    }
+
+    pub fn clear(&self) {
+        *self.lock_inner() = ImageLruCache::with_decoded_budget(
+            self.max_entries,
+            self.max_bytes,
+            self.max_decoded_bytes,
+        );
+    }
+
+    pub fn trim_on_background(&self) {
+        self.lock_inner().trim_fraction(1, 3);
+    }
+
+    pub fn stats(&self) -> ImageCacheStats {
+        self.lock_inner().stats()
+    }
+
+    pub fn len(&self) -> usize {
+        self.lock_inner().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.lock_inner().is_empty()
+    }
+}
+
+/// Validates an on-disk image file against [`MAX_IMAGE_SIZE`] and returns an [`ImageSrc`]
+/// populated with parsed natural pixel dimensions (`FALLBACK_PAGE_SIZE` on unrecognized headers).
+pub fn load_local_file_image_src(path: &Path) -> Result<ImageSrc, String> {
+    let canonical = path
+        .canonicalize()
+        .map_err(|_| format!("Invalid image path: {}", path.display()))?;
+    let meta = std::fs::metadata(&canonical)
+        .map_err(|_| format!("Image not found: {}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("Image path is not a file: {}", path.display()));
+    }
+    if meta.len() > MAX_IMAGE_SIZE {
+        return Err(format!(
+            "Image too large ({} MB, max {} MB)",
+            meta.len() / (1024 * 1024),
+            MAX_IMAGE_SIZE / (1024 * 1024)
+        ));
+    }
+    let (width, height) = dimensions_from_file(&canonical);
+    Ok(ImageSrc::from(clean_canonical_path(&canonical)).size(size(px(width), px(height))))
+}
+
+/// Validates an on-disk image file against [`MAX_IMAGE_SIZE`] and reads its raw bytes.
+pub fn read_local_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let canonical = path
+        .canonicalize()
+        .map_err(|_| format!("Invalid image path: {}", path.display()))?;
+    let meta = std::fs::metadata(&canonical)
+        .map_err(|_| format!("Image not found: {}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("Image path is not a file: {}", path.display()));
+    }
+    if meta.len() > MAX_IMAGE_SIZE {
+        return Err(format!(
+            "Image too large ({} MB, max {} MB)",
+            meta.len() / (1024 * 1024),
+            MAX_IMAGE_SIZE / (1024 * 1024)
+        ));
+    }
+    std::fs::read(&canonical).map_err(|e| format!("Failed to read image: {e}"))
+}
+
 /// Strips Windows extended-length `\\?\` drive prefixes for NSH file image paths.
 pub fn clean_canonical_path(path: &Path) -> String {
     let raw = path.to_string_lossy();
@@ -556,5 +662,13 @@ mod tests {
         let t1 = gate.advance();
         assert!(!gate.is_current(t0));
         assert!(gate.is_current(t1));
+
+        let bounded = BoundedImageCache::standard();
+        bounded.insert("b1".into(), mk("payload"));
+        assert_eq!(bounded.len(), 1);
+        assert!(bounded.get("b1").is_some());
+        bounded.trim_on_background();
+        bounded.clear();
+        assert!(bounded.is_empty());
     }
 }

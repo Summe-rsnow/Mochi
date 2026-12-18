@@ -12,13 +12,13 @@ pub mod novel;
 pub mod novel_reader;
 
 pub use image_cache::{ChapterRequestGate, ImageCacheStats};
-pub use manga_reader::{manga_reader_screen, manga_reader_screen_with_hooks, MangaReaderHost};
+pub use manga_reader::{MangaReaderHost, manga_reader_screen, manga_reader_screen_with_hooks};
 pub use models::{
     FitMode, NovelReaderSettings, PageLayout, ReaderChapterInfo, ReaderImageHooks, ReadingMode,
 };
 pub use novel::{
+    NovelBlock, NovelColumns, NovelPageMode, NovelPageSlice, NovelThemePreset,
     align_page_for_columns, convert_blocks, find_page_for_offset, paginate_blocks,
-    paginate_blocks_with_margins, paginate_blocks_with_reserve, NovelBlock, NovelColumns,
-    NovelPageMode, NovelPageSlice, NovelThemePreset,
+    paginate_blocks_with_margins, paginate_blocks_with_reserve,
 };
-pub use novel_reader::{novel_reader_screen, novel_reader_screen_with_hooks, NovelReaderHost};
+pub use novel_reader::{NovelReaderHost, novel_reader_screen, novel_reader_screen_with_hooks};

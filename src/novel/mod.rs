@@ -129,11 +129,7 @@ pub fn convert_blocks(blocks: &[NovelBlock], to_simplified: bool) -> Vec<NovelBl
 
 /// Estimates display width in em units (CJK/fullwidth = 1.0, ASCII = 0.56).
 fn char_em_width(ch: char) -> f32 {
-    if ch.is_ascii() {
-        0.56
-    } else {
-        1.0
-    }
+    if ch.is_ascii() { 0.56 } else { 1.0 }
 }
 
 fn measure_lines(text: &str, em_per_line: f32) -> usize {
@@ -156,7 +152,12 @@ fn measure_lines(text: &str, em_per_line: f32) -> usize {
 
 /// Takes a prefix of `text` that fits within `max_lines` lines of width `em_per_line`.
 /// Returns `(taken_byte_len, taken_char_count)`.
-fn take_fitting_prefix(text: &str, em_per_line: f32, max_lines: usize, first_line_indent_em: f32) -> (usize, usize) {
+fn take_fitting_prefix(
+    text: &str,
+    em_per_line: f32,
+    max_lines: usize,
+    first_line_indent_em: f32,
+) -> (usize, usize) {
     let mut line = 1usize;
     let mut cur = first_line_indent_em;
     let mut last_byte = 0usize;
@@ -263,7 +264,8 @@ pub fn paginate_blocks_with_reserve(
             (spread * 0.5).max(200.0)
         }
     };
-    let usable_height = (viewport_height - vertical_padding * 2.0 - bottom_reserve.max(0.0)).max(180.0);
+    let usable_height =
+        (viewport_height - vertical_padding * 2.0 - bottom_reserve.max(0.0)).max(180.0);
     let em_per_line = (content_max / (font_size * 1.02)).max(10.0);
     let line_height = font_size * line_height_mult;
 
@@ -290,7 +292,12 @@ pub fn paginate_blocks_with_reserve(
     for block in blocks {
         match block {
             NovelBlock::Illustration { src, char_offset } => {
-                flush(&mut pages, &mut current_blocks, &mut current_height, current_start_offset);
+                flush(
+                    &mut pages,
+                    &mut current_blocks,
+                    &mut current_height,
+                    current_start_offset,
+                );
                 let idx = pages.len();
                 pages.push(NovelPageSlice {
                     page_index: idx,
@@ -303,9 +310,15 @@ pub fn paginate_blocks_with_reserve(
             }
             NovelBlock::Heading { text, char_offset } => {
                 let heading_lines = measure_lines(text, (em_per_line * 0.85).max(8.0));
-                let heading_h = heading_lines as f32 * (line_height * 1.25) + paragraph_spacing * 1.5;
+                let heading_h =
+                    heading_lines as f32 * (line_height * 1.25) + paragraph_spacing * 1.5;
                 if !current_blocks.is_empty() && current_height + heading_h > usable_height {
-                    flush(&mut pages, &mut current_blocks, &mut current_height, current_start_offset);
+                    flush(
+                        &mut pages,
+                        &mut current_blocks,
+                        &mut current_height,
+                        current_start_offset,
+                    );
                 }
                 if current_blocks.is_empty() {
                     current_start_offset = *char_offset;
@@ -382,7 +395,12 @@ pub fn paginate_blocks_with_reserve(
         }
     }
 
-    flush(&mut pages, &mut current_blocks, &mut current_height, current_start_offset);
+    flush(
+        &mut pages,
+        &mut current_blocks,
+        &mut current_height,
+        current_start_offset,
+    );
     pages
 }
 
@@ -420,8 +438,14 @@ mod tests {
 
     #[test]
     fn traditional_to_simplified_works() {
-        assert_eq!(converter::to_simplified("異世界轉生輕小說", true), "异世界转生轻小说");
-        assert_eq!(converter::to_simplified("異世界轉生輕小說", false), "異世界轉生輕小說");
+        assert_eq!(
+            converter::to_simplified("異世界轉生輕小說", true),
+            "异世界转生轻小说"
+        );
+        assert_eq!(
+            converter::to_simplified("異世界轉生輕小說", false),
+            "異世界轉生輕小說"
+        );
     }
 
     #[test]
@@ -441,8 +465,21 @@ mod tests {
                 char_offset: 800,
             },
         ];
-        let pages = paginate_blocks(&blocks, 1000.0, 680.0, 18.0, 1.8, 14.0, 48.0, NovelColumns::Single);
-        assert!(pages.len() >= 2, "expected multiple pages, got {}", pages.len());
+        let pages = paginate_blocks(
+            &blocks,
+            1000.0,
+            680.0,
+            18.0,
+            1.8,
+            14.0,
+            48.0,
+            NovelColumns::Single,
+        );
+        assert!(
+            pages.len() >= 2,
+            "expected multiple pages, got {}",
+            pages.len()
+        );
         let last = pages.last().unwrap();
         assert_eq!(last.blocks.len(), 1);
         assert!(matches!(last.blocks[0], NovelBlock::Illustration { .. }));
@@ -472,8 +509,26 @@ mod tests {
             },
         ];
 
-        let single = paginate_blocks(&blocks, 1080.0, 620.0, 19.0, 1.8, 12.0, 24.0, NovelColumns::Single);
-        let double = paginate_blocks(&blocks, 1080.0, 620.0, 19.0, 1.8, 12.0, 24.0, NovelColumns::Double);
+        let single = paginate_blocks(
+            &blocks,
+            1080.0,
+            620.0,
+            19.0,
+            1.8,
+            12.0,
+            24.0,
+            NovelColumns::Single,
+        );
+        let double = paginate_blocks(
+            &blocks,
+            1080.0,
+            620.0,
+            19.0,
+            1.8,
+            12.0,
+            24.0,
+            NovelColumns::Double,
+        );
         assert!(
             double.len() > single.len(),
             "narrower double columns ({}) should produce more page slices than single column ({})",
@@ -483,8 +538,14 @@ mod tests {
 
         // Spread alignment snaps odd indices down to even spread starts and clamps safely.
         assert_eq!(align_page_for_columns(0, NovelColumns::Double, 0), 0);
-        assert_eq!(align_page_for_columns(0, NovelColumns::Double, double.len()), 0);
-        assert_eq!(align_page_for_columns(1, NovelColumns::Double, double.len()), 0);
+        assert_eq!(
+            align_page_for_columns(0, NovelColumns::Double, double.len()),
+            0
+        );
+        assert_eq!(
+            align_page_for_columns(1, NovelColumns::Double, double.len()),
+            0
+        );
         assert_eq!(align_page_for_columns(3, NovelColumns::Double, 5), 2);
         assert_eq!(align_page_for_columns(99, NovelColumns::Double, 5), 4);
         assert_eq!(align_page_for_columns(99, NovelColumns::Double, 4), 2);
@@ -494,7 +555,10 @@ mod tests {
         assert_eq!(find_page_for_offset(&[], 500), 0);
         assert_eq!(find_page_for_offset(&double, 0), 0);
         let mid_slice = &double[double.len() / 2];
-        assert_eq!(find_page_for_offset(&double, mid_slice.start_char_offset), double.len() / 2);
+        assert_eq!(
+            find_page_for_offset(&double, mid_slice.start_char_offset),
+            double.len() / 2
+        );
         if double.len() >= 3 {
             let p1 = double[1].start_char_offset;
             let p2 = double[2].start_char_offset;

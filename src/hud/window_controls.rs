@@ -1,11 +1,11 @@
 //! Window caption controls and frameless reader chrome switcher.
 
-use bento::motion::{effective_duration_for, MotionToken};
+use bento::motion::{MotionToken, effective_duration_for};
 use bento::ui::{icons, radius};
 use nsh_base::{button, theme};
 use nsh_core::desktop::{
-    TitleBarOptions, TitleBarStyle, WindowAttributes, WindowControl, WindowFrame,
-    WindowFrameStyle, WindowMode,
+    TitleBarOptions, TitleBarStyle, WindowAttributes, WindowControl, WindowFrame, WindowFrameStyle,
+    WindowMode,
 };
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;

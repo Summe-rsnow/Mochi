@@ -3,13 +3,13 @@
 use std::rc::Rc;
 
 use bento::motion::{
-    effective_duration_for, effective_scale, MotionToken, OVERLAY_SHIFT_PT, PRESS_ICON_SCALE,
+    MotionToken, OVERLAY_SHIFT_PT, PRESS_ICON_SCALE, effective_duration_for, effective_scale,
 };
 use bento::shell::is_mobile_platform;
 use bento::ui::{color, icons, radius};
-use nsh_base::{button, theme, PopoverEvent};
-use nsh_core::element::desktop::WindowRef;
+use nsh_base::{PopoverEvent, button, theme};
 use nsh_core::element::ImageSrc;
+use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;
 
 use crate::hud::{
@@ -22,7 +22,7 @@ use crate::i18n::tr;
 use crate::models::ReaderChapterInfo;
 use crate::novel::{NovelColumns, NovelPageMode, NovelPageSlice, NovelThemePreset};
 
-use super::{reader_safe_insets, NovelReaderHost};
+use super::{NovelReaderHost, reader_safe_insets};
 
 pub(super) fn novel_top_hud(
     win: WindowRef,
@@ -101,9 +101,7 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
 
     let trigger = trigger_wrap.child(
         button()
-            .on_press(move || {
-                (h_toggle.set_quick_settings_open)(!(h_toggle.quick_settings_open)())
-            })
+            .on_press(move || (h_toggle.set_quick_settings_open)(!(h_toggle.quick_settings_open)()))
             .accessibility_label(move || Some(tr("ReaderSettings")))
             .w(px(trigger_sz))
             .h(px(trigger_sz))
