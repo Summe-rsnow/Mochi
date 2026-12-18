@@ -295,7 +295,7 @@ pub(super) fn pageflip_reader_view(
                         st_touch_end.set(Some(now));
                         let go_next = if dx.abs() >= 36.0 { dx < 0.0 } else { vx < 0.0 };
                         if is_mobile_platform() {
-                            haptic(Haptic::Selection);
+                            bento::motion::trigger_haptic(Haptic::Selection);
                         }
                         let h_defer = h_touch_end.clone();
                         // Defer page/chapter switch out of on_responder_release so the

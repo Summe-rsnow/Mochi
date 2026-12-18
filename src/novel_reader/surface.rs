@@ -291,7 +291,7 @@ pub(super) fn novel_paginated_surface(
                     st_touch_end.set(Some(now));
                     let go_next = if dx.abs() >= 36.0 { dx < 0.0 } else { vx < 0.0 };
                     if is_mobile_platform() {
-                        haptic(Haptic::Selection);
+                        bento::motion::trigger_haptic(Haptic::Selection);
                     }
                     let fn_defer = fn_touch_end.clone();
                     let fp_defer = fp_touch_end.clone();

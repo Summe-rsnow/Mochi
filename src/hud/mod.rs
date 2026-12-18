@@ -224,7 +224,6 @@ where
                     .child(
                         view()
                             .w_full()
-                            .flex_1()
                             .min_h(px(0.0))
                             .gap_2()
                             .pt_1()
@@ -235,6 +234,12 @@ where
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .px_1()
                                     .text_color(move || reader_color("reader-overlay-foreground")),
+                            )
+                            .child(
+                                view()
+                                    .h(px(1.0))
+                                    .w_full()
+                                    .bg(move || reader_color("reader-overlay-border")),
                             )
                             .child(build_body()),
                     ),
