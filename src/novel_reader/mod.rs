@@ -21,7 +21,10 @@ use nsh_core::prelude::*;
 
 use crate::hud::reader_status_bar;
 use crate::i18n::tr;
-use crate::models::{NovelReaderSettings, ReaderChapterInfo, ReaderImageHooks};
+use crate::models::{
+    NovelReaderSettings, ReaderChapterInfo, ReaderImageHooks, reader_orientation_lock,
+    set_reader_orientation_lock,
+};
 use crate::novel::{
     NovelBlock, NovelColumns, NovelPageMode, NovelPageSlice, NovelThemePreset,
     align_page_for_columns, convert_blocks, find_page_for_offset, paginate_blocks_with_reserve,
@@ -160,6 +163,18 @@ pub fn novel_reader_screen_with_hooks(
                 }
             } else if !paused {
                 was_paused.set(false);
+            }
+        });
+    }
+    if let Some(ext_lock) = hooks.orientation_lock {
+        untracked(|| set_reader_orientation_lock(ext_lock()));
+    }
+    if let Some(on_lock_change) = hooks.on_orientation_lock_change {
+        let last_sent = Cell::new(untracked(reader_orientation_lock));
+        effect(move || {
+            let cur = reader_orientation_lock();
+            if last_sent.replace(cur) != cur {
+                on_lock_change(cur);
             }
         });
     }

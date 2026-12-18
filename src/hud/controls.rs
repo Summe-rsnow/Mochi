@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use bento::motion::{
     MotionToken, OVERLAY_SHIFT_PT, PRESS_ICON_SCALE, PRESS_SCALE, effective_duration_for,
-    effective_scale,
+    effective_scale, is_glass_enabled,
 };
 use bento::shell::{
     effective_safe_insets, is_mobile_platform, is_window_fullscreen, set_window_fullscreen,
@@ -19,7 +19,7 @@ use nsh_core::prelude::*;
 use crate::i18n::tr;
 
 use super::{
-    bind_reader_overlay_entrance, reader_color, reader_dark, reader_focus_ring,
+    apply_reader_glass, bind_reader_overlay_entrance, reader_color, reader_dark, reader_focus_ring,
     reader_hint_tooltip, reader_svg_icon, reader_window_controls,
 };
 
@@ -246,6 +246,7 @@ pub fn reader_top_bar(
         .items_center()
         .gap_2()
         .bg(move || reader_color("reader-overlay"))
+        .style_when(is_glass_enabled, apply_reader_glass)
         .border_b_1()
         .border_color(move || reader_color("reader-overlay-border"))
         .child(reader_icon_button(

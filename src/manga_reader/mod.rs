@@ -19,7 +19,10 @@ use nsh_core::prelude::*;
 
 use crate::hud::{reader_color, reader_status_bar, reader_svg_icon};
 use crate::i18n::tr;
-use crate::models::{FitMode, PageLayout, ReaderChapterInfo, ReaderImageHooks, ReadingMode};
+use crate::models::{
+    FitMode, PageLayout, ReaderChapterInfo, ReaderImageHooks, ReadingMode, reader_orientation_lock,
+    set_reader_orientation_lock,
+};
 
 mod hud;
 mod pageflip;
@@ -198,6 +201,18 @@ pub fn manga_reader_screen_with_hooks(
         });
     }
     let prioritize_visible = hooks.prioritize_visible;
+    if let Some(ext_lock) = hooks.orientation_lock {
+        untracked(|| set_reader_orientation_lock(ext_lock()));
+    }
+    if let Some(on_lock_change) = hooks.on_orientation_lock_change {
+        let last_sent = Cell::new(untracked(reader_orientation_lock));
+        effect(move || {
+            let cur = reader_orientation_lock();
+            if last_sent.replace(cur) != cur {
+                on_lock_change(cur);
+            }
+        });
+    }
 
     let pull_reduced = raw_pull_y.clone();
     effect(move || {

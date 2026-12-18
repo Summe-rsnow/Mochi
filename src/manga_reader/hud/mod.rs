@@ -5,13 +5,16 @@ mod quick_settings;
 
 use std::rc::Rc;
 
-use bento::motion::{OVERLAY_SHIFT_PT, is_reduced_motion};
+use bento::motion::{OVERLAY_SHIFT_PT, is_glass_enabled, is_reduced_motion};
 use bento::shell::is_mobile_platform;
 use bento::ui::icons;
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;
 
-use crate::hud::{bind_reader_overlay_entrance, reader_color, reader_icon_button, reader_top_bar};
+use crate::hud::{
+    apply_reader_glass, bind_reader_overlay_entrance, reader_color, reader_icon_button,
+    reader_top_bar,
+};
 use crate::i18n::tr;
 
 use super::{MangaReaderHost, reader_safe_insets};
@@ -79,6 +82,7 @@ pub(super) fn hud_bottom_pill(
         .border_1()
         .border_color(move || reader_color("reader-overlay-border"))
         .bg(move || reader_color("reader-overlay"))
+        .style_when(is_glass_enabled, apply_reader_glass)
         .shadow_lg()
         .child(reader_icon_button(
             icons::CHEVRON_LEFT,

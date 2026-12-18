@@ -694,6 +694,7 @@ impl Component for MangaHooksHarness {
                 on_background_trim: Some(Rc::new(move || {
                     *ev_tr.0.trims.lock().unwrap() += 1;
                 })),
+                ..Default::default()
             };
             manga_reader_screen_with_hooks(win, host, hooks)
         })
@@ -943,5 +944,45 @@ fn manga_scroll_chapter_switch_cancels_requests_and_background_pauses_prefetch()
         ev_chk.0.prefetch_paused.lock().unwrap().last(),
         Some(&false)
     );
+    Ok(())
+}
+
+#[test]
+fn mobile_reader_bottom_sheets_and_orientation_lock() -> Result<(), String> {
+    let (tokens, _) = nsh_base::registry()
+        .tokens(Some(DEFAULT_THEME_JSON))
+        .expect("bento default theme")
+        .expect("valid theme json");
+    let mut env = Environment::default();
+    env.os = Os::Android;
+    env.idiom = Idiom::Phone;
+    env.reduce_motion = true;
+    env.window = Size::new(px(390.0), px(844.0));
+
+    let events = TestEvents::default();
+    let root = Root::new::<MangaHarness>(move || {
+        HarnessProps(Some(MangaHarnessArgs {
+            events: events.clone(),
+            initial_mode: ReadingMode::PageFlip,
+            initial_page: 0,
+            page_count: 3,
+        }))
+    });
+    let mut app = Headless::start(EngineConfig {
+        viewport: Size::new(px(390.0), px(844.0)),
+        environment: env,
+        ..EngineConfig::new(root.tokens(tokens))
+    })
+    .map_err(|e| e.to_string())?;
+
+    app.wait_for("id:reader-hud-top")?;
+    // Open Quick Settings mobile bottom_sheet via the 48dp trigger button.
+    app.press("id:reader-hud-top >> label:Reader Settings")?;
+    app.wait_for("id:reader-quick-settings-popup")?;
+    // Mobile quick settings exposes 3-state orientation lock selector ("Auto" / "Portrait" / "Landscape").
+    app.wait_for("Orientation")?;
+    app.wait_for("Portrait")?;
+    app.wait_for("Landscape")?;
+    app.press("Landscape")?;
     Ok(())
 }

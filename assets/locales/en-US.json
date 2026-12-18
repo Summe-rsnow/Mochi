@@ -67,5 +67,9 @@
   "NovelConvertSc": "Trad → Simp",
   "NovelEmptyChapter": "No text content in this chapter",
   "NovelTapToClose": "Click anywhere or press Esc to close preview",
-  "NovelLoading": "Loading chapter..."
+  "NovelLoading": "Loading chapter...",
+  "ReaderOrientation": "Orientation",
+  "OrientationSystem": "Auto",
+  "OrientationPortrait": "Portrait",
+  "OrientationLandscape": "Landscape"
 }

@@ -4,19 +4,20 @@ use std::rc::Rc;
 
 use bento::motion::{
     MotionToken, OVERLAY_SHIFT_PT, PRESS_ICON_SCALE, effective_duration_for, effective_scale,
+    is_glass_enabled,
 };
 use bento::shell::is_mobile_platform;
 use bento::ui::{color, icons, radius};
-use nsh_base::{PopoverEvent, button, theme};
+use nsh_base::{button, theme};
 use nsh_core::element::ImageSrc;
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;
 
 use crate::hud::{
-    bind_reader_overlay_entrance, reader_chapter_picker, reader_color, reader_dark,
-    reader_focus_ring, reader_hint_tooltip, reader_icon_button, reader_popover_surface,
-    reader_segmented_group, reader_segmented_item, reader_styled_popover, reader_toggle_switch,
-    reader_top_bar,
+    apply_reader_glass, bind_reader_overlay_entrance, reader_adaptive_popover_or_sheet,
+    reader_chapter_picker, reader_color, reader_dark, reader_focus_ring, reader_hint_tooltip,
+    reader_icon_button, reader_orientation_picker, reader_segmented_group, reader_segmented_item,
+    reader_toggle_switch, reader_top_bar,
 };
 use crate::i18n::tr;
 use crate::models::ReaderChapterInfo;
@@ -91,7 +92,7 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
     let h_open_change = host.clone();
 
     let is_mobile = is_mobile_platform();
-    let trigger_sz = if is_mobile { 44.0 } else { 32.0 };
+    let trigger_sz = if is_mobile { 48.0 } else { 32.0 };
     let icon_sz = if is_mobile { 18.0 } else { 16.0 };
 
     let mut trigger_wrap = view().window_drag(false).flex_shrink_0();
@@ -195,9 +196,10 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
             )
     };
 
-    let mode_btn = |mode: NovelPageMode, key: &'static str| {
-        let hc = host.clone();
-        let hs = host.clone();
+    let h_mode = host.clone();
+    let mode_btn = move |mode: NovelPageMode, key: &'static str| {
+        let hc = h_mode.clone();
+        let hs = h_mode.clone();
         reader_segmented_item(
             move || (hc.settings)().page_mode == mode,
             move || tr(key),
@@ -205,9 +207,10 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
         )
     };
 
-    let col_btn = |cols: NovelColumns, key: &'static str| {
-        let hc = host.clone();
-        let hs = host.clone();
+    let h_cols = host.clone();
+    let col_btn = move |cols: NovelColumns, key: &'static str| {
+        let hc = h_cols.clone();
+        let hs = h_cols.clone();
         reader_segmented_item(
             move || (hc.settings)().columns == cols,
             move || tr(key),
@@ -235,25 +238,21 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
     let h_sb_c = host.clone();
     let h_sb_s = host.clone();
 
-    view().window_drag(false).child(
-        reader_styled_popover()
-            .open(move || Some((h_open.quick_settings_open)()))
-            .on_open_change(move |ev: &PopoverEvent| {
-                if let PopoverEvent::OpenChange(open, _) = ev {
-                    (h_open_change.set_quick_settings_open)(*open);
-                }
-            })
-            .placement(Placement::Bottom)
-            .align(Align::End)
-            .popup_style(|s| {
-                reader_popover_surface(s)
-                    .w(px(320.0))
-                    .p_3p5()
-                    .bg(move || reader_dark(theme().popover))
-            })
-            .trigger(trigger)
-            .child(
-                view()
+    view()
+        .window_drag(false)
+        .child(reader_adaptive_popover_or_sheet(
+            move || (h_open.quick_settings_open)(),
+            move |open| (h_open_change.set_quick_settings_open)(open),
+            move || tr("ReaderSettings"),
+            Placement::Bottom,
+            Align::End,
+            6.0,
+            320.0,
+            0.78,
+            trigger,
+            move || {
+                let body = view()
+                    .test_id("novel-quick-settings-popup")
                     .gap_3()
                     .child(
                         view()
@@ -362,6 +361,21 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
                             )
                         }),
                     ))
+                    .child(when(
+                        || is_mobile_platform(),
+                        || {
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    text(move || tr("ReaderOrientation"))
+                                        .text_xs()
+                                        .text_color(move || reader_color("reader-overlay-muted")),
+                                )
+                                .child(reader_orientation_picker())
+                        },
+                    ))
                     .child(
                         view()
                             .flex_row()
@@ -393,9 +407,19 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
                                 move || Some(tr("ReaderStatusBar")),
                                 move |v| (h_sb_s.set_show_status_bar)(v),
                             )),
-                    ),
-            ),
-    )
+                    );
+
+                if is_mobile_platform() {
+                    scroll()
+                        .w_full()
+                        .max_h(relative(0.68))
+                        .child(body)
+                        .into_element()
+                } else {
+                    body.into_element()
+                }
+            },
+        ))
 }
 
 pub(super) fn novel_bottom_hud(
@@ -424,6 +448,7 @@ pub(super) fn novel_bottom_hud(
                 .py_1()
                 .rounded_full()
                 .bg(move || reader_color("reader-overlay"))
+                .style_when(is_glass_enabled, apply_reader_glass)
                 .border_1()
                 .border_color(move || reader_color("reader-overlay-border"))
                 .shadow_lg()

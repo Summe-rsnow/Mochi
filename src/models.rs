@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::novel::{NovelColumns, NovelPageMode, NovelThemePreset};
@@ -30,6 +31,61 @@ pub enum PageLayout {
     #[default]
     Single,
     Double,
+}
+
+/// Screen orientation lock preference for mobile manga/novel reading (`PLAN-003`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ReaderOrientationLock {
+    #[default]
+    System,
+    Portrait,
+    Landscape,
+}
+
+impl ReaderOrientationLock {
+    pub const fn as_key(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Portrait => "portrait",
+            Self::Landscape => "landscape",
+        }
+    }
+
+    pub fn from_key(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "portrait" => Self::Portrait,
+            "landscape" => Self::Landscape,
+            _ => Self::System,
+        }
+    }
+
+    /// Maps this lock setting into NSH 0.10.0 `NavPage::supported_orientations` orientations.
+    pub fn supported_orientations(self) -> Vec<Orientation> {
+        match self {
+            Self::System => vec![Orientation::Portrait, Orientation::Landscape],
+            Self::Portrait => vec![Orientation::Portrait],
+            Self::Landscape => vec![Orientation::Landscape],
+        }
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct ReaderOrientationGlobal(ReaderOrientationLock);
+
+/// Returns the active reactive [`ReaderOrientationLock`] for the current NSH surface
+/// (`ReaderOrientationLock::System` outside an active surface).
+pub fn reader_orientation_lock() -> ReaderOrientationLock {
+    try_global::<ReaderOrientationGlobal>()
+        .map(|s| s.get().0)
+        .unwrap_or_default()
+}
+
+/// Updates the active reactive [`ReaderOrientationLock`] on the current NSH surface.
+pub fn set_reader_orientation_lock(lock: ReaderOrientationLock) {
+    if let Some(sig) = try_global::<ReaderOrientationGlobal>() {
+        sig.set(ReaderOrientationGlobal(lock));
+    }
 }
 
 /// Lightweight chapter entry displayed in the reader's chapter picker popover.
@@ -90,4 +146,8 @@ pub struct ReaderImageHooks {
     /// Invoked when transitioning to `Lifecycle::Background` or deactivating so hosts
     /// can trim decoded/encoded cache budgets without discarding active disk artifacts.
     pub on_background_trim: Option<Rc<dyn Fn()>>,
+    /// Optional external source for initial/reactive screen orientation lock (`System`/`Portrait`/`Landscape`).
+    pub orientation_lock: Option<Rc<dyn Fn() -> ReaderOrientationLock>>,
+    /// Invoked when the user switches screen orientation lock from quick settings.
+    pub on_orientation_lock_change: Option<Rc<dyn Fn(ReaderOrientationLock)>>,
 }
