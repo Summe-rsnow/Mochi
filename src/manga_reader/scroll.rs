@@ -15,7 +15,7 @@ use nsh_core::prelude::*;
 
 use crate::hud::{reader_color, reader_dark, reader_focus_ring, reader_svg_icon};
 use crate::i18n::tr;
-use crate::models::FitMode;
+use crate::models::{FitMode, PrioritizeVisibleCallback};
 
 use super::{
     MangaReaderHost, fit_height_for_scroll, fit_max_width_for_scroll, fit_width_for_scroll,
@@ -27,7 +27,7 @@ fn dispatch_page_requests(
     first: usize,
     last: usize,
     prefetch_paused: Memo<bool>,
-    prioritize_visible: &Option<Rc<dyn Fn(&[usize])>>,
+    prioritize_visible: &Option<PrioritizeVisibleCallback>,
 ) {
     images_memo.with_untracked(|imgs| {
         if imgs.is_empty() {
@@ -67,7 +67,7 @@ pub(super) fn scroll_reader_view(
     wheel_prev_ready: Signal<bool>,
     wheel_overscroll_ready: Signal<bool>,
     prefetch_paused: Memo<bool>,
-    prioritize_visible: Option<Rc<dyn Fn(&[usize])>>,
+    prioritize_visible: Option<PrioritizeVisibleCallback>,
 ) -> impl IntoElement {
     let (initial_idx, initial_cnt) = untracked(|| {
         let cnt = image_count_memo.get_untracked();
@@ -471,7 +471,7 @@ pub(super) fn scroll_reader_view(
     .flex_1()
     .w_full();
 
-    let pull_end = raw_pull_y.clone();
+    let pull_end = raw_pull_y;
     let inner_wrap = view()
         .flex_1()
         .w_full()

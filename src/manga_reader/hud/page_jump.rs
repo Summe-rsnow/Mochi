@@ -25,7 +25,7 @@ pub(super) fn page_jump_popover(
     page_jump_draft: Signal<String>,
     scroll_list_ref: ElementRef,
 ) -> impl IntoElement {
-    let list_submit = scroll_list_ref.clone();
+    let list_submit = scroll_list_ref;
     let list_confirm = scroll_list_ref;
 
     let h_ind = host.clone();
@@ -132,8 +132,8 @@ pub(super) fn page_jump_popover(
         0.45,
         trigger,
         move || {
-            let list_submit = list_submit.clone();
-            let list_confirm = list_confirm.clone();
+            let list_submit = list_submit;
+            let list_confirm = list_confirm;
             let h_ph = h_ph.clone();
             let confirm_wrap = {
                 let mut w = view();

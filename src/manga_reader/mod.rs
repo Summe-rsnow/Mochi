@@ -214,7 +214,7 @@ pub fn manga_reader_screen_with_hooks(
         });
     }
 
-    let pull_reduced = raw_pull_y.clone();
+    let pull_reduced = raw_pull_y;
     effect(move || {
         if is_reduced_motion() {
             pull_reduced.set(0.0);
@@ -232,7 +232,7 @@ pub fn manga_reader_screen_with_hooks(
     let at_top_reset = Rc::clone(&at_top);
     let at_bot_reset = Rc::clone(&at_bottom);
     let wheel_os_reset = Rc::clone(&wheel_overscroll);
-    let pull_reset = raw_pull_y.clone();
+    let pull_reset = raw_pull_y;
     effect(move || {
         let _ = (h_reset_ch.chapter_index)();
         scroll_offset_y.replace(0.0);
@@ -259,7 +259,6 @@ pub fn manga_reader_screen_with_hooks(
     let in_reader = computed(move || (h_act.is_active)());
     {
         let win = win.clone();
-        let scroll_list_ref = scroll_list_ref.clone();
         let h_keys = host.clone();
         effect(move || {
             if !in_reader.get() {
@@ -299,7 +298,7 @@ pub fn manga_reader_screen_with_hooks(
                 toggle_window_fullscreen(&win_f);
             });
 
-            let list_left = scroll_list_ref.clone();
+            let list_left = scroll_list_ref;
             let h_left = h_keys.clone();
             on_key_with("left", repeat_opts, move |_| {
                 if h_left.is_scroll() {
@@ -312,7 +311,7 @@ pub fn manga_reader_screen_with_hooks(
                 }
             });
 
-            let list_right = scroll_list_ref.clone();
+            let list_right = scroll_list_ref;
             let h_right = h_keys.clone();
             on_key_with("right", repeat_opts, move |_| {
                 if h_right.is_scroll() {
@@ -325,7 +324,7 @@ pub fn manga_reader_screen_with_hooks(
                 }
             });
 
-            let list_up = scroll_list_ref.clone();
+            let list_up = scroll_list_ref;
             let h_up = h_keys.clone();
             on_key_with("up", repeat_opts, move |_| {
                 if h_up.is_scroll() {
@@ -338,7 +337,7 @@ pub fn manga_reader_screen_with_hooks(
                 }
             });
 
-            let list_down = scroll_list_ref.clone();
+            let list_down = scroll_list_ref;
             let h_down = h_keys.clone();
             on_key_with("down", repeat_opts, move |_| {
                 if h_down.is_scroll() {
@@ -351,7 +350,7 @@ pub fn manga_reader_screen_with_hooks(
                 }
             });
 
-            let list_space = scroll_list_ref.clone();
+            let list_space = scroll_list_ref;
             let h_space = h_keys.clone();
             on_key_with("space", repeat_opts, move |_| {
                 if h_space.is_scroll() {
@@ -384,13 +383,13 @@ pub fn manga_reader_screen_with_hooks(
         });
     }
 
-    let list_for_scroll = scroll_list_ref.clone();
+    let list_for_scroll = scroll_list_ref;
     let list_for_pill = scroll_list_ref;
     let at_top_wheel = Rc::clone(&at_top);
     let at_top_scroll = Rc::clone(&at_top);
     let at_bottom_wheel = Rc::clone(&at_bottom);
     let at_bottom_scroll = Rc::clone(&at_bottom);
-    let pull_wheel = raw_pull_y.clone();
+    let pull_wheel = raw_pull_y;
     let pull_scroll = raw_pull_y;
 
     let h_wheel = host.clone();
@@ -492,7 +491,7 @@ pub fn manga_reader_screen_with_hooks(
                 } else {
                     let gen_rc = Rc::clone(&wheel_reset_gen);
                     let acc_rc = Rc::clone(&wheel_overscroll);
-                    let pw = pull_wheel.clone();
+                    let pw = pull_wheel;
                     spawn(async move {
                         timer(Duration::from_millis(320)).await;
                         if gen_rc.get() == reset_seq {
@@ -542,7 +541,7 @@ pub fn manga_reader_screen_with_hooks(
                 } else {
                     let gen_rc = Rc::clone(&wheel_reset_gen);
                     let acc_rc = Rc::clone(&wheel_overscroll);
-                    let pw = pull_wheel.clone();
+                    let pw = pull_wheel;
                     spawn(async move {
                         timer(Duration::from_millis(320)).await;
                         if gen_rc.get() == reset_seq {
@@ -614,10 +613,10 @@ pub fn manga_reader_screen_with_hooks(
                     .otherwise(move || {
                         let h_empty_hud = h_body.clone();
                         let h_mode = h_body.clone();
-                        let list_ref = list_for_scroll.clone();
+                        let list_ref = list_for_scroll;
                         let at_top_outer = Rc::clone(&at_top_scroll);
                         let at_bot_outer = Rc::clone(&at_bottom_scroll);
-                        let pull_outer = pull_scroll.clone();
+                        let pull_outer = pull_scroll;
                         let prio_outer = prioritize_visible.clone();
                         when(
                             move || image_count_memo.get() == 0,
@@ -641,20 +640,20 @@ pub fn manga_reader_screen_with_hooks(
                             let h_sc = h_mode.clone();
                             let h_pf = h_mode.clone();
                             let h_is_sc = h_mode.clone();
-                            let list_ref = list_ref.clone();
+                            let list_ref = list_ref;
                             let at_top_sc = Rc::clone(&at_top_outer);
                             let at_bot_sc = Rc::clone(&at_bot_outer);
-                            let pull_sc = pull_outer.clone();
+                            let pull_sc = pull_outer;
                             let prio_sc = prio_outer.clone();
                             when(
                                 move || h_is_sc.is_scroll(),
                                 move || {
                                     let h_ch_key = h_sc.clone();
                                     let h_sc_inner = h_sc.clone();
-                                    let list_inner = list_ref.clone();
+                                    let list_inner = list_ref;
                                     let at_top_inner = Rc::clone(&at_top_sc);
                                     let at_bot_inner = Rc::clone(&at_bot_sc);
-                                    let pull_inner = pull_sc.clone();
+                                    let pull_inner = pull_sc;
                                     let prio_inner = prio_sc.clone();
                                     // Key scroll_reader_view per chapter so NSH mounts a fresh List
                                     // instead of reconciling in place with the previous chapter's scroll offset.
@@ -671,11 +670,11 @@ pub fn manga_reader_screen_with_hooks(
                                                 image_count_memo,
                                                 viewport,
                                                 zoom,
-                                                list_inner.clone(),
+                                                list_inner,
                                                 scroll_offset_y,
                                                 Rc::clone(&at_top_inner),
                                                 Rc::clone(&at_bot_inner),
-                                                pull_inner.clone(),
+                                                pull_inner,
                                                 wheel_prev_ready,
                                                 wheel_overscroll_ready,
                                                 prefetch_paused,
@@ -710,7 +709,7 @@ pub fn manga_reader_screen_with_hooks(
                     image_count_memo,
                     page_jump_open,
                     page_jump_draft,
-                    list_for_pill.clone(),
+                    list_for_pill,
                 )
             },
         ))

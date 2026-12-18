@@ -50,8 +50,8 @@ pub(super) fn hud_bottom_pill(
     page_jump_draft: Signal<String>,
     scroll_list_ref: ElementRef,
 ) -> impl IntoElement {
-    let list_prev = scroll_list_ref.clone();
-    let list_jump = scroll_list_ref.clone();
+    let list_prev = scroll_list_ref;
+    let list_jump = scroll_list_ref;
     let list_next = scroll_list_ref;
 
     let h_l_a11y = host.clone();

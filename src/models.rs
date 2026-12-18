@@ -147,6 +147,9 @@ impl Default for NovelReaderSettings {
     }
 }
 
+/// Callback prioritizing visible comic/novel page indices before background prefetch.
+pub type PrioritizeVisibleCallback = Rc<dyn Fn(&[usize])>;
+
 /// Optional §06 lifecycle & image-budget hooks for [`manga_reader_screen_with_hooks`]
 /// and [`novel_reader_screen_with_hooks`].
 ///
@@ -158,7 +161,7 @@ pub struct ReaderImageHooks {
     /// decode/fetch workers can cancel stale chapter work immediately.
     pub on_chapter_change: Option<Rc<dyn Fn(usize)>>,
     /// Invoked before prefetching so hosts can prioritize currently visible page indices.
-    pub prioritize_visible: Option<Rc<dyn Fn(&[usize])>>,
+    pub prioritize_visible: Option<PrioritizeVisibleCallback>,
     /// Invoked when background/inactive prefetch suppression toggles (`true` = paused).
     pub on_prefetch_paused: Option<Rc<dyn Fn(bool)>>,
     /// Invoked when transitioning to `Lifecycle::Background` or deactivating so hosts

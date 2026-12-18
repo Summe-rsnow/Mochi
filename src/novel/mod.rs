@@ -178,10 +178,10 @@ fn take_fitting_prefix(
         chars_taken += 1;
     }
 
-    if chars_taken == 0 {
-        if let Some(ch) = text.chars().next() {
-            return (ch.len_utf8(), 1);
-        }
+    if chars_taken == 0
+        && let Some(ch) = text.chars().next()
+    {
+        return (ch.len_utf8(), 1);
     }
     (last_byte, chars_taken)
 }

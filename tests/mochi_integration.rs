@@ -428,11 +428,13 @@ fn desktop_config(root: Root) -> EngineConfig {
         .tokens(Some(DEFAULT_THEME_JSON))
         .expect("bento default theme")
         .expect("valid theme json");
-    let mut env = Environment::default();
-    env.os = Os::Windows;
-    env.idiom = Idiom::Desktop;
-    env.reduce_motion = true;
-    env.window = Size::new(px(1080.0), px(720.0));
+    let env = Environment {
+        os: Os::Windows,
+        idiom: Idiom::Desktop,
+        reduce_motion: true,
+        window: Size::new(px(1080.0), px(720.0)),
+        ..Default::default()
+    };
     EngineConfig {
         viewport: Size::new(px(1080.0), px(720.0)),
         environment: env,
@@ -464,10 +466,9 @@ fn manga_reader_headless_flow_covers_page_jump_quick_settings_save_and_prev_chap
                 command: Command::Desktop(cmd),
                 ..
             } = item
+                && let DesktopCommand::SetAttributes(attrs) = cmd.as_ref()
             {
-                if let DesktopCommand::SetAttributes(attrs) = cmd.as_ref() {
-                    frame_obs.lock().unwrap().push(attrs.frame);
-                }
+                frame_obs.lock().unwrap().push(attrs.frame);
             }
         }
     });
@@ -953,11 +954,13 @@ fn mobile_reader_bottom_sheets_and_orientation_lock() -> Result<(), String> {
         .tokens(Some(DEFAULT_THEME_JSON))
         .expect("bento default theme")
         .expect("valid theme json");
-    let mut env = Environment::default();
-    env.os = Os::Android;
-    env.idiom = Idiom::Phone;
-    env.reduce_motion = true;
-    env.window = Size::new(px(390.0), px(844.0));
+    let env = Environment {
+        os: Os::Android,
+        idiom: Idiom::Phone,
+        reduce_motion: true,
+        window: Size::new(px(390.0), px(844.0)),
+        ..Default::default()
+    };
 
     let events = TestEvents::default();
     let root = Root::new::<MangaHarness>(move || {

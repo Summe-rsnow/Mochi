@@ -244,7 +244,7 @@ pub fn novel_reader_screen_with_hooks(
     });
 
     let h_align = host.clone();
-    let scroll_ref_align = scroll_ref.clone();
+    let scroll_ref_align = scroll_ref;
     let pending_restore_align = Rc::clone(&pending_scroll_restore);
     let suppress_align = Rc::clone(&suppress_scroll_until);
     effect(move || {
@@ -259,10 +259,10 @@ pub fn novel_reader_screen_with_hooks(
         }
         let target = align_page_for_columns(find_page_for_offset(&list, offset), cols, list.len());
         page_idx.set(target);
-        if offset == usize::MAX {
-            if let Some(slice) = list.get(target) {
-                (h_align.set_char_offset)(slice.start_char_offset);
-            }
+        if offset == usize::MAX
+            && let Some(slice) = list.get(target)
+        {
+            (h_align.set_char_offset)(slice.start_char_offset);
         }
         if is_scroll {
             pending_restore_align.set(true);
@@ -279,12 +279,6 @@ pub fn novel_reader_screen_with_hooks(
 
     let trigger_flip = {
         let h_flip = host.clone();
-        let curr_x = curr_x.clone();
-        let curr_opacity = curr_opacity.clone();
-        let prev_x = prev_x.clone();
-        let prev_opacity = prev_opacity.clone();
-        let cover_out_x = cover_out_x.clone();
-        let cover_out_opacity = cover_out_opacity.clone();
         move |dir: i32| {
             let list = pages.get_untracked();
             if list.is_empty() {
@@ -408,9 +402,9 @@ pub fn novel_reader_screen_with_hooks(
 
             let seq = anim_seq.get_untracked().wrapping_add(1);
             anim_seq.set(seq);
-            let prev_opacity_cleanup = prev_opacity.clone();
-            let cover_out_x_cleanup = cover_out_x.clone();
-            let cover_out_opacity_cleanup = cover_out_opacity.clone();
+            let prev_opacity_cleanup = prev_opacity;
+            let cover_out_x_cleanup = cover_out_x;
+            let cover_out_opacity_cleanup = cover_out_opacity;
             if let Some(end) = anim_end {
                 spawn(async move {
                     let _ = end.await;
@@ -604,15 +598,15 @@ pub fn novel_reader_screen_with_hooks(
                 let h_err_check = h_body.clone();
                 let h_err_text = h_body.clone();
                 let h_surface = h_body.clone();
-                let scroll_ref_body = scroll_ref.clone();
+                let scroll_ref_body = scroll_ref;
                 let pending_body = Rc::clone(&pending_scroll_restore);
                 let suppress_body = Rc::clone(&suppress_scroll_until);
-                let curr_x = curr_x.clone();
-                let curr_opacity = curr_opacity.clone();
-                let prev_x = prev_x.clone();
-                let prev_opacity = prev_opacity.clone();
-                let cover_out_x = cover_out_x.clone();
-                let cover_out_opacity = cover_out_opacity.clone();
+                let curr_x = curr_x;
+                let curr_opacity = curr_opacity;
+                let prev_x = prev_x;
+                let prev_opacity = prev_opacity;
+                let cover_out_x = cover_out_x;
+                let cover_out_opacity = cover_out_opacity;
                 let flip_p_zone = flip_prev_btn.clone();
                 let flip_n_zone = flip_next_btn.clone();
                 let is_scroll_mode = is_scroll_mode.clone();
@@ -631,16 +625,16 @@ pub fn novel_reader_screen_with_hooks(
                 .otherwise(move || {
                     let h_scroll = h_surface.clone();
                     let h_pag = h_surface.clone();
-                    let curr_x = curr_x.clone();
-                    let curr_opacity = curr_opacity.clone();
-                    let prev_x = prev_x.clone();
-                    let prev_opacity = prev_opacity.clone();
-                    let cover_out_x = cover_out_x.clone();
-                    let cover_out_opacity = cover_out_opacity.clone();
+                    let curr_x = curr_x;
+                    let curr_opacity = curr_opacity;
+                    let prev_x = prev_x;
+                    let prev_opacity = prev_opacity;
+                    let cover_out_x = cover_out_x;
+                    let cover_out_opacity = cover_out_opacity;
                     let flip_p_zone = flip_p_zone.clone();
                     let flip_n_zone = flip_n_zone.clone();
 
-                    let scroll_ref_surface = scroll_ref_body.clone();
+                    let scroll_ref_surface = scroll_ref_body;
                     let pending_restore_surface = Rc::clone(&pending_body);
                     let suppress_surface = Rc::clone(&suppress_body);
                     when(is_scroll_mode.clone(), move || {
@@ -650,7 +644,7 @@ pub fn novel_reader_screen_with_hooks(
                             pages,
                             page_idx,
                             lightbox_src,
-                            scroll_ref_surface.clone(),
+                            scroll_ref_surface,
                             scroll_viewport_h,
                             scroll_content_h,
                             Rc::clone(&pending_restore_surface),
@@ -665,12 +659,12 @@ pub fn novel_reader_screen_with_hooks(
                             effective_columns,
                             prev_under_snap,
                             prev_over_snap,
-                            curr_x.clone(),
-                            curr_opacity.clone(),
-                            prev_x.clone(),
-                            prev_opacity.clone(),
-                            cover_out_x.clone(),
-                            cover_out_opacity.clone(),
+                            curr_x,
+                            curr_opacity,
+                            prev_x,
+                            prev_opacity,
+                            cover_out_x,
+                            cover_out_opacity,
                             lightbox_src,
                             flip_p_zone.clone(),
                             flip_n_zone.clone(),

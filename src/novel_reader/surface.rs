@@ -41,7 +41,6 @@ pub(super) fn novel_scroll_surface(
     let h_dyn = host;
 
     let try_restore_scroll = {
-        let scroll_ref = scroll_ref.clone();
         let pending = Rc::clone(&pending_scroll_restore);
         let suppress = Rc::clone(&suppress_scroll_until);
         move || {
@@ -329,14 +328,14 @@ pub(super) fn novel_paginated_surface(
             sl_down.set(Some(pos));
         })
         .on_mouse_move(move |e: &MouseEvent| {
-            if e.pressed_button == Some(MouseButton::Left) {
-                if let Some((sx, sy)) = ss_move.get() {
-                    let x = e.page_position.x.0;
-                    let y = e.page_position.y.0;
-                    sl_move.set(Some((x, y)));
-                    if (x - sx).abs() > 8.0 || (y - sy).abs() > 8.0 {
-                        dm_move.set(true);
-                    }
+            if e.pressed_button == Some(MouseButton::Left)
+                && let Some((sx, sy)) = ss_move.get()
+            {
+                let x = e.page_position.x.0;
+                let y = e.page_position.y.0;
+                sl_move.set(Some((x, y)));
+                if (x - sx).abs() > 8.0 || (y - sy).abs() > 8.0 {
+                    dm_move.set(true);
                 }
             }
         })

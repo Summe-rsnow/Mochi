@@ -1,8 +1,8 @@
 # Mochi Design Document
 
-> **Scope**: Shared NSH 0.9.0 comic & novel reader engine, paginator, `opencc-fmmseg` T2S converter, bounded `ImageLruCache`, and immersive reader HUD/UI library (`Mochi/`).
-> **Baseline**: NSH `0.9.0` · Bento `v2.0.0` · Mochi `v2.0.0` · Consumers: `Mango` (Desktop & Android local reader) and `Matcha` (Desktop & Android online reader).
-> **Status**: **M4 Reader Motion 2.0 & §06 Enhancements Implemented** (backward-compatible with `Mango`/`Matcha`; headless verified, live Light/Dark & Android manual visual inspection pending §08).
+> **Scope**: Shared NSH 0.10.0 comic & novel reader engine, paginator, `opencc-fmmseg` T2S converter, bounded `BoundedImageCache`/`ImageLruCache`, and immersive reader HUD/UI library (`Mochi/`).
+> **Baseline**: NSH `0.10.0` · Bento `v2.1.0` · Mochi `v2.1.0` · Consumers: `Mango` (Desktop & Android local reader) and `Matcha` (Desktop & Android online reader).
+> **Status**: **NSH 0.10.0 & Motion 2.1 Implemented** (`glassEffect`, native `bottom_sheet` drawers with predictive back, live PageFlip drag tracking & velocity-spring bounce, `48dp` mobile touch targets, `ReaderOrientationLock`, `reader_immersive_status_bar`, and `on_aux_click` back navigation; headless Desktop + Android verified).
 
 ---
 
@@ -15,14 +15,14 @@
 - **Shared HUD Primitives (`src/hud/`)**:
   - `hud/{mod,chapter_picker,controls,status_bar,window_controls}.rs` — dark-locked immersive HUD top bar, virtualized chapter picker, segmented/switch/icon controls, bottom clock/battery status bar, and frameless desktop window chrome switcher.
 - **Headless / Non-Visual Engine Modules (`§01` exempt from UI animation)**:
-  - `models` (`FitMode`, `ReadingMode`, `PageLayout`, `ReaderChapterInfo`, `NovelReaderSettings`).
+  - `models` (`FitMode`, `ReadingMode`, `PageLayout`, `ReaderChapterInfo`, `NovelReaderSettings`, `ReaderOrientationLock`, `reader_immersive_status_bar`).
   - `novel` (`NovelBlock`, `NovelColumns`, `NovelPageMode`, `NovelPageSlice`, `NovelThemePreset`, `paginate_blocks`, `paginate_blocks_with_margins`, `find_page_for_offset`, `align_page_for_columns`, `convert_blocks`) + `novel::converter` (`opencc-fmmseg` pure-Rust T2S).
-  - `image_cache` (`ImageLruCache`, `CachedImage`, `mime_from_bytes`, `ext_from_bytes`, `to_data_url`, `dimensions_from_*`, `save_page_bytes_dialog`, `save_page_bytes_to_dirs`, `clean_canonical_path`).
+  - `image_cache` (`BoundedImageCache`, `ImageLruCache`, `CachedImage`, `load_local_file_image_src`, `read_local_file_bytes`, `mime_from_bytes`, `ext_from_bytes`, `to_data_url`, `dimensions_from_*`, `save_page_bytes_dialog`, `save_page_bytes_to_dirs`, `clean_canonical_path`).
   - `i18n` (`tr`, `t`, `pages_count` over `assets/locales/{zh-CN,en-US}.json` + `bento::LocaleCatalog`).
 
 ### 1.2 Target Platforms & Geometry
 - **Desktop (`Windows` / `macOS` / `Linux`)**: Frameless reader chrome via `apply_frameless_reader_chrome` (`WindowFrameStyle::None`, restoring `TitleBarStyle::Hidden` `48pt` on exit), `32×32pt` HUD icon buttons (`28pt` compact pill triggers, `16pt` icons), hover tooltips (`reader_hint_tooltip`), and scoped `on_key` / `on_key_with` shortcuts.
-- **Mobile (`Android` / `iOS`)**: Edge-to-edge safe insets (`bento::shell::effective_safe_insets()` and `bottom_corner_horizontal()`), `44×44pt` touch targets on all HUD triggers/buttons/inputs (`18pt` icons), touch responder swipe gestures (`claim_touches` / `on_responder_*`) & vertical pull-to-switch-chapter pan gestures (`PanActivation`), with desktop tooltips & window caption controls hidden via `is_mobile_platform()`.
+- **Mobile (`Android` / `iOS`)**: Edge-to-edge safe insets (`bento::shell::effective_safe_insets()` and `bottom_corner_horizontal()`), `48×48pt` (`>=48dp`) touch targets on all HUD triggers/buttons/inputs (`18pt` icons), `glassEffect` translucent floating HUD capsules, native `nsh_base::sheet()` bottom drawers for Chapter Picker / Quick Settings / Page Jump (predictive back + swipe dismiss), `ReaderOrientationLock` (`Auto`/`Portrait`/`Landscape`), live PageFlip drag tracking with boundary bounce (`drag_release_spring_with_velocity`) and haptic feedback, and `reader_immersive_status_bar`.
 
 ### 1.3 Semantic Reader Tokens (`theme.json` via `bento::ui::color` & `nsh_base::theme`)
 Zero raw `rgb(0x...)` or hex literals exist in `Mochi/src/`. All immersive reader surfaces lock to dark variants via `reader_dark(...)` and `reader_color(...)` regardless of outer Light/Dark theme:

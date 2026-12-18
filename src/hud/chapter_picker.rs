@@ -79,7 +79,7 @@ pub fn reader_chapter_picker(
     {
         let open_ef = Rc::clone(&open);
         let idx_ef = Rc::clone(&chapter_index);
-        let list_ef = list_ref.clone();
+        let list_ef = list_ref;
         let flag_ef = Rc::clone(&scrolled_for_open);
         effect(move || {
             if open_ef() {
@@ -88,7 +88,7 @@ pub fn reader_chapter_picker(
                     let len = chs_memo.with_untracked(Vec::len);
                     if len == 0 { 0 } else { (idx_ef)().min(len - 1) }
                 });
-                let lr = list_ef.clone();
+                let lr = list_ef;
                 let flag_async = Rc::clone(&flag_ef);
                 lr.scroll_to_index(target as u32, percentage(0.5), px(0.0), false);
                 spawn(async move {
@@ -102,7 +102,7 @@ pub fn reader_chapter_picker(
         });
     }
 
-    let list_layout = list_ref.clone();
+    let list_layout = list_ref;
     let flag_layout = Rc::clone(&scrolled_for_open);
     let open_cb = Rc::clone(&open);
     let set_open_cb = Rc::clone(&set_open);

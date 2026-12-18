@@ -113,8 +113,8 @@ pub(crate) fn bind_reader_overlay_entrance(el: View, shift_y: f32) -> View {
     let reduced = untracked(is_reduced_motion);
     let opacity = animated_value(if reduced { 1.0 } else { 0.0 });
     let offset_y = animated_value(if reduced { 0.0 } else { shift_y });
-    let op_ef = opacity.clone();
-    let y_ef = offset_y.clone();
+    let op_ef = opacity;
+    let y_ef = offset_y;
     effect(move || {
         if is_reduced_motion() {
             op_ef.set(1.0);

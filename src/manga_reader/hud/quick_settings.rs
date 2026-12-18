@@ -211,10 +211,9 @@ pub(super) fn quick_settings_popover(
                         .child(fit_item(FitMode::Best, "FitModeBest"))
                         .child(fit_item(FitMode::Actual, "FitModeActual")),
                 ))
-                .child(when(
-                    || is_mobile_platform(),
-                    || quick_settings_row("ReaderOrientation", reader_orientation_picker()),
-                ))
+                .child(when(is_mobile_platform, || {
+                    quick_settings_row("ReaderOrientation", reader_orientation_picker())
+                }))
                 .child(quick_settings_row(
                     "ReaderRTL",
                     reader_toggle_switch(

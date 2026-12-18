@@ -361,21 +361,18 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
                             )
                         }),
                     ))
-                    .child(when(
-                        || is_mobile_platform(),
-                        || {
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .child(
-                                    text(move || tr("ReaderOrientation"))
-                                        .text_xs()
-                                        .text_color(move || reader_color("reader-overlay-muted")),
-                                )
-                                .child(reader_orientation_picker())
-                        },
-                    ))
+                    .child(when(is_mobile_platform, || {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                text(move || tr("ReaderOrientation"))
+                                    .text_xs()
+                                    .text_color(move || reader_color("reader-overlay-muted")),
+                            )
+                            .child(reader_orientation_picker())
+                    }))
                     .child(
                         view()
                             .flex_row()
@@ -522,14 +519,14 @@ pub(super) fn illustration_lightbox(
                 .gap_3()
                 .on_press(move || lightbox_src.set(None))
                 .child(dynamic(move || {
-                    if let Some(src) = lightbox_src.get() {
-                        if let Some(img) = (h_img.image_src_for)(&src) {
-                            return image(img)
-                                .max_w(relative(0.92))
-                                .max_h(relative(0.86))
-                                .object_fit(ResizeMode::Contain)
-                                .into_element();
-                        }
+                    if let Some(src) = lightbox_src.get()
+                        && let Some(img) = (h_img.image_src_for)(&src)
+                    {
+                        return image(img)
+                            .max_w(relative(0.92))
+                            .max_h(relative(0.86))
+                            .object_fit(ResizeMode::Contain)
+                            .into_element();
                     }
                     view().into_element()
                 }))
