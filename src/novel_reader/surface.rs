@@ -33,6 +33,10 @@ pub(super) fn novel_scroll_surface(
     suppress_scroll_until: Rc<Cell<Option<Instant>>>,
 ) -> impl IntoElement {
     let h_hud = host.clone();
+    let h_hud_top = host.clone();
+    let h_hud_bot = host.clone();
+    let h_hud_empty = host.clone();
+    let h_empty = host.clone();
     let h_vpad_top = host.clone();
     let h_vpad_bot = host.clone();
     let h_pad = host.clone();
@@ -67,102 +71,112 @@ pub(super) fn novel_scroll_surface(
     let restore_on_content = try_restore_scroll;
     let suppress_on_scroll = Rc::clone(&suppress_scroll_until);
 
-    scroll()
-        .element_ref(&scroll_ref)
-        .flex_1()
-        .h_full()
-        .on_layout(move |b: &Bounds<Points>| {
-            scroll_viewport_h.replace(b.size.height.0);
-            restore_on_vp();
-        })
-        .on_scroll(move |e: &ScrollEvent| {
-            scroll_viewport_h.replace(e.size.height.0);
-            scroll_content_h.replace(e.content_size.height.0);
-            if suppress_on_scroll
-                .get()
-                .is_some_and(|until| Instant::now() < until)
-            {
-                return;
-            }
-            let max_scroll = (e.content_size.height.0 - e.size.height.0).max(0.0);
-            if max_scroll <= 1.0 {
-                return;
-            }
-            let ratio = (e.offset.y.0 / max_scroll).clamp(0.0, 1.0);
-            pages.with_untracked(|list| {
-                if !list.is_empty() {
-                    let target = ((ratio * list.len().saturating_sub(1) as f32).round() as usize)
-                        .min(list.len() - 1);
-                    if page_idx.get_untracked() != target {
-                        page_idx.set(target);
-                        if let Some(slice) = list.get(target) {
-                            (h_scroll.set_char_offset)(slice.start_char_offset);
-                        }
-                    }
-                }
-            });
-        })
-        .child(
+    list(
+        move || blocks.with(Vec::len),
+        move |pos| {
+            let h_pad = h_pad.clone();
+            let h_gap = h_gap.clone();
+            let h_hud = h_hud.clone();
+            let h_dyn = h_dyn.clone();
             view()
                 .w_full()
-                .items_center()
-                .on_layout(move |b: &Bounds<Points>| {
-                    scroll_content_h.replace(b.size.height.0);
-                    restore_on_content();
-                })
-                .pt(move || {
-                    px(reader_safe_insets().top + (h_vpad_top.settings)().vertical_padding as f32)
-                })
-                .pb(move || {
-                    let insets = reader_safe_insets();
-                    let base = (h_vpad_bot.settings)().vertical_padding as f32;
-                    let reserve = if (h_vpad_bot.show_status_bar)() {
-                        if bento::shell::is_mobile_platform() {
-                            30.0
-                        } else {
-                            28.0
-                        }
-                    } else {
-                        8.0
-                    };
-                    px(insets.bottom + base + reserve)
-                })
+                .px(move || px((h_pad.settings)().padding as f32))
+                .pb(move || px((h_gap.settings)().paragraph_spacing as f32))
                 .on_press(move || (h_hud.toggle_hud)())
-                .child(
-                    view()
-                        .w_full()
-                        .px(move || px((h_pad.settings)().padding as f32))
-                        .gap(move || px((h_gap.settings)().paragraph_spacing as f32))
-                        .child(dynamic(move || {
-                            let list = blocks.get();
-                            if list.is_empty() {
-                                let hm = h_dyn.clone();
-                                return view()
-                                    .py_12()
-                                    .items_center()
-                                    .child(
-                                        text(move || tr("NovelEmptyChapter"))
-                                            .text_sm()
-                                            .text_color(move || hm.muted()),
-                                    )
-                                    .into_element();
-                            }
-                            let h_col_gap = h_dyn.clone();
-                            let mut col = view()
-                                .w_full()
-                                .gap(move || px((h_col_gap.settings)().paragraph_spacing as f32));
-                            for b in list {
-                                col = col.child(render_novel_block(
-                                    h_dyn.clone(),
-                                    b,
-                                    true,
-                                    lightbox_src,
-                                ));
-                            }
-                            col.into_element()
-                        })),
-                ),
-        )
+                .child(dynamic(move || {
+                    let Some(block) = blocks.with(|items| items.get(pos.index()).cloned()) else {
+                        return view().into_element();
+                    };
+                    render_novel_block(h_dyn.clone(), block, true, lightbox_src).into_element()
+                }))
+        },
+    )
+    .key_at(move |i| {
+        blocks.with(|items| {
+            items
+                .get(i)
+                .map(|b| match b {
+                    NovelBlock::Heading { char_offset, .. } => (0u8, *char_offset, i),
+                    NovelBlock::Paragraph { char_offset, .. } => (1u8, *char_offset, i),
+                    NovelBlock::Illustration { char_offset, .. } => (2u8, *char_offset, i),
+                })
+                .unwrap_or((3u8, 0, i))
+        })
+    })
+    .element_ref(&scroll_ref)
+    .flex_1()
+    .h_full()
+    .on_layout(move |b: &Bounds<Points>| {
+        scroll_viewport_h.replace(b.size.height.0);
+        restore_on_vp();
+    })
+    .on_scroll(move |e: &ScrollEvent| {
+        scroll_viewport_h.replace(e.size.height.0);
+        scroll_content_h.replace(e.content_size.height.0);
+        restore_on_content();
+        if suppress_on_scroll
+            .get()
+            .is_some_and(|until| Instant::now() < until)
+        {
+            return;
+        }
+        let max_scroll = (e.content_size.height.0 - e.size.height.0).max(0.0);
+        if max_scroll <= 1.0 {
+            return;
+        }
+        let ratio = (e.offset.y.0 / max_scroll).clamp(0.0, 1.0);
+        pages.with_untracked(|list| {
+            if !list.is_empty() {
+                let target = ((ratio * list.len().saturating_sub(1) as f32).round() as usize)
+                    .min(list.len() - 1);
+                if page_idx.get_untracked() != target {
+                    page_idx.set(target);
+                    if let Some(slice) = list.get(target) {
+                        (h_scroll.set_char_offset)(slice.start_char_offset);
+                    }
+                }
+            }
+        });
+    })
+    .header(
+        view()
+            .w_full()
+            .h(move || {
+                px(reader_safe_insets().top + (h_vpad_top.settings)().vertical_padding as f32)
+            })
+            .on_press(move || (h_hud_top.toggle_hud)()),
+    )
+    .footer(
+        view()
+            .w_full()
+            .h(move || {
+                let insets = reader_safe_insets();
+                let base = (h_vpad_bot.settings)().vertical_padding as f32;
+                let reserve = if (h_vpad_bot.show_status_bar)() {
+                    if bento::shell::is_mobile_platform() {
+                        30.0
+                    } else {
+                        28.0
+                    }
+                } else {
+                    8.0
+                };
+                px(insets.bottom + base + reserve)
+            })
+            .on_press(move || (h_hud_bot.toggle_hud)()),
+    )
+    .empty(
+        view()
+            .w_full()
+            .py_12()
+            .items_center()
+            .on_press(move || (h_hud_empty.toggle_hud)())
+            .child(
+                text(move || tr("NovelEmptyChapter"))
+                    .text_sm()
+                    .text_color(move || h_empty.muted()),
+            ),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

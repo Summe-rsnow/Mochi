@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use bento::system_status::{SystemStatusSnapshot, read_system_status};
+use bento::system_status::{SystemStatusSnapshot, current_time_hhmm, read_system_status};
 use bento::ui::icons;
 use nsh_base::theme;
 use nsh_core::platform::Lifecycle;
@@ -24,7 +24,10 @@ pub fn reader_status_bar(
     left_text: Rc<dyn Fn() -> String>,
     text_color: Rc<dyn Fn() -> AdaptiveColor>,
 ) -> impl IntoElement {
-    let status = signal(read_system_status());
+    let status = signal(SystemStatusSnapshot {
+        time_hhmm: current_time_hhmm(),
+        battery: None,
+    });
 
     let active_chk = is_active.clone();
     let vis_chk = visible.clone();
@@ -37,16 +40,26 @@ pub fn reader_status_bar(
         if !polling_active.get() {
             return;
         }
-        status.set(read_system_status());
+        status.update(|s| s.time_hhmm = current_time_hhmm());
         let gen_loop = Rc::clone(&poll_gen);
         spawn(async move {
+            if let Ok(initial) = blocking(read_system_status).await {
+                if gen_loop.get() != my_gen || !polling_active.get_untracked() {
+                    return;
+                }
+                status.set(initial);
+            }
             loop {
                 timer(Duration::from_secs(30)).await;
                 if gen_loop.get() != my_gen || !polling_active.get_untracked() {
                     break;
                 }
-                let next: SystemStatusSnapshot = read_system_status();
-                status.set(next);
+                if let Ok(next) = blocking(read_system_status).await {
+                    if gen_loop.get() != my_gen || !polling_active.get_untracked() {
+                        break;
+                    }
+                    status.set(next);
+                }
             }
         });
     });

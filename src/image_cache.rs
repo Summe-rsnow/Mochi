@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use bento::sanitize_filename_segment;
-use nsh_core::element::{ImageSrc, pick_save_path};
-use nsh_core::file_dialog::{FileFilter, SaveDialog};
+use nsh_core::element::ImageSrc;
+use nsh_core::file_dialog::FileFilter;
+use nsh_core::prelude::file_dialog;
 use nsh_core::geometry::{px, size};
 
 /// Maximum allowed single image payload (50 MiB).
@@ -384,10 +385,10 @@ pub async fn save_page_bytes_dialog(
 ) -> Result<SavePageOutcome, SavePageError> {
     let ext = ext_from_bytes(bytes);
     let filename = suggested_page_filename(series_name, chapter_name, page_idx, bytes);
-    let dialog = SaveDialog::new()
+    let dialog = file_dialog()
         .file_name(&filename)
         .filter(FileFilter::new("Image", [ext, "jpg", "png", "webp"]));
-    match pick_save_path(dialog).await {
+    match dialog.save_file().await {
         Ok(Some(dest)) => std::fs::write(&dest, bytes)
             .map(|()| SavePageOutcome::Saved(dest))
             .map_err(|e| SavePageError::WriteFailed(e.to_string())),

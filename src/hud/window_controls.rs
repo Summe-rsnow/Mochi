@@ -72,7 +72,6 @@ fn reader_window_control_button<M, L, T>(
     destructive_hover: bool,
     a11y_label: impl nsh_core::element::IntoProp<Option<SharedString>, M>,
     tooltip_label: L,
-    win: WindowRef,
     glyph: impl IntoElement,
 ) -> impl IntoElement
 where
@@ -106,22 +105,6 @@ where
         })
         .child(inner);
 
-    #[cfg(target_os = "windows")]
-    let btn = btn.on_press(move || match control {
-        WindowControl::Minimize => win.minimize(),
-        WindowControl::Maximize => {
-            let maximized = untracked(|| is_window_maximized(&win));
-            win.set_mode(if maximized {
-                WindowMode::Normal
-            } else {
-                WindowMode::Maximized
-            });
-        }
-        WindowControl::Close => win.close(),
-    });
-    #[cfg(not(target_os = "windows"))]
-    let _ = win;
-
     view()
         .window_drag(false)
         .flex_shrink_0()
@@ -135,12 +118,9 @@ pub fn reader_window_controls(win: WindowRef) -> impl IntoElement {
     when(
         || !bento::shell::is_mobile_platform(),
         move || {
-            let win_min = win.clone();
             let win_max_state = win.clone();
             let win_max_label = win.clone();
             let win_max_tip = win.clone();
-            let win_max_btn = win.clone();
-            let win_close = win.clone();
 
             let min_glyph = view()
                 .w(px(10.0))
@@ -213,7 +193,6 @@ pub fn reader_window_controls(win: WindowRef) -> impl IntoElement {
                     false,
                     move || Some(tr("ReaderWindowMinimize")),
                     move || tr("ReaderWindowMinimize"),
-                    win_min,
                     min_glyph,
                 ))
                 .child(reader_window_control_button(
@@ -234,7 +213,6 @@ pub fn reader_window_controls(win: WindowRef) -> impl IntoElement {
                             tr("ReaderWindowMaximize")
                         }
                     },
-                    win_max_btn,
                     max_glyph,
                 ))
                 .child(reader_window_control_button(
@@ -243,7 +221,6 @@ pub fn reader_window_controls(win: WindowRef) -> impl IntoElement {
                     true,
                     move || Some(tr("ReaderWindowClose")),
                     move || tr("ReaderWindowClose"),
-                    win_close,
                     close_glyph,
                 ))
         },

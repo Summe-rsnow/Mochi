@@ -1,8 +1,8 @@
 # Mochi Design Document
 
-> **Scope**: Shared NSH 0.10.0 comic & novel reader engine, paginator, `opencc-fmmseg` T2S converter, bounded `BoundedImageCache`/`ImageLruCache`, and immersive reader HUD/UI library (`Mochi/`).
-> **Baseline**: NSH `0.10.0` · Bento `v2.1.0` · Mochi `v2.1.0` · Consumers: `Mango` (Desktop & Android local reader) and `Matcha` (Desktop & Android online reader).
-> **Status**: **NSH 0.10.0 & Motion 2.1 Implemented** (`glassEffect`, native `bottom_sheet` drawers with predictive back, live PageFlip drag tracking & velocity-spring bounce, `48dp` mobile touch targets, `ReaderOrientationLock`, `reader_immersive_status_bar`, and `on_aux_click` back navigation; headless Desktop + Android verified).
+> **Scope**: Shared NSH 0.11.0 comic & novel reader engine, paginator, `opencc-fmmseg` T2S converter, bounded `BoundedImageCache`/`ImageLruCache`, and immersive reader HUD/UI library (`Mochi/`).
+> **Baseline**: NSH `0.11.0` · Bento `v2.2.0` · Mochi `v2.2.0` · Consumers: `Mango` (Desktop & Android local reader) and `Matcha` (Desktop & Android online reader).
+> **Status**: **NSH 0.11.0 & Motion 2.1 Implemented** (`glassEffect`, native `bottom_sheet` drawers with predictive back, live PageFlip drag tracking & velocity-spring bounce, `48dp` mobile touch targets, `ReaderOrientationLock`, `reader_immersive_status_bar`, `file_dialog().save_file()`, and `on_aux_click` back navigation; headless Desktop + Android verified).
 
 ---
 

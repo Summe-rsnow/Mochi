@@ -166,6 +166,7 @@ pub(super) fn page_jump_popover(
                         })
                         .label(move || tr("ReaderJumpPageLabel"))
                         .auto_focus(true)
+                        .auto_correct(false)
                         .keyboard_type(KeyboardType::Number)
                         .keyboard_appearance(KeyboardAppearance::Dark)
                         .return_key_type(ReturnKeyType::Go)

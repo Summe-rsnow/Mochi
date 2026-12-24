@@ -6,12 +6,12 @@
 
 **NSH 阅读类桌面应用的共享漫画与小说阅读引擎及沉浸式阅读器 UI 库**
 
-基于 **Rust (Edition 2024) + [NSH](https://github.com/longbridge/nsh) `0.10.0` + [Bento](https://github.com/Summe-rsnow/Bento) `2.1` / Motion `2.1`** 构建，为 [**Mango**](https://github.com/Summe-rsnow/Mango)（本地阅读）与 [**Matcha**](https://github.com/Summe-rsnow/Matcha)（在线阅读）提供统一的阅读核心与交互体验。
+基于 **Rust (Edition 2024) + [NSH](https://github.com/longbridge/nsh) `0.11.0` + [Bento](https://github.com/Summe-rsnow/Bento) `v2.2.0` / Motion `2.1`** 构建，为 [**Mango**](https://github.com/Summe-rsnow/Mango)（本地阅读）与 [**Matcha**](https://github.com/Summe-rsnow/Matcha)（在线阅读）提供统一的阅读核心与交互体验。
 
 <p>
   <a href="https://github.com/Summe-rsnow/Mochi/tags"><img src="https://img.shields.io/github/v/tag/Summe-rsnow/Mochi?style=flat-square&label=Tag&color=f472b6" alt="Latest Tag" /></a>
   <img src="https://img.shields.io/badge/Rust-2024-orange?style=flat-square&logo=rust" alt="Rust 2024" />
-  <img src="https://img.shields.io/badge/NSH-0.10.0-6366f1?style=flat-square" alt="NSH 0.10.0" />
+  <img src="https://img.shields.io/badge/NSH-0.11.0-6366f1?style=flat-square" alt="NSH 0.11.0" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android-0ea5e9?style=flat-square" alt="Platform Windows | Android" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-146c2e?style=flat-square" alt="License Apache-2.0" /></a>
 </p>
@@ -40,8 +40,8 @@
 
 ```toml
 [dependencies]
-bento = { git = "https://github.com/Summe-rsnow/Bento.git", tag = "v2.1.4" }
-mochi = { git = "https://github.com/Summe-rsnow/Mochi.git", tag = "v2.1.3" }
+bento = { git = "https://github.com/Summe-rsnow/Bento.git", tag = "v2.2.0" }
+mochi = { git = "https://github.com/Summe-rsnow/Mochi.git", tag = "v2.2.0" }
 ```
 
 运行单元测试：
