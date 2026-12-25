@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bento::bento_locale;
 use bento::motion::{MotionToken, PRESS_SCALE, effective_duration_for, effective_scale};
-use bento::shell::is_mobile_platform;
+use bento::shell::{effective_safe_insets, is_mobile_platform};
 use bento::ui::{bottom_sheet_horizontal_padding, icons, radius};
 use nsh_base::{button, theme};
 use nsh_core::prelude::*;
@@ -14,7 +14,7 @@ use crate::i18n::{pages_count, tr};
 use crate::models::ReaderChapterInfo;
 
 use super::{
-    reader_adaptive_popover_or_sheet_edge_to_edge, reader_color, reader_dark, reader_focus_ring,
+    reader_adaptive_popover_or_sheet_configured, reader_color, reader_dark, reader_focus_ring,
     reader_svg_icon,
 };
 
@@ -109,7 +109,7 @@ pub fn reader_chapter_picker(
     let set_open_cb = Rc::clone(&set_open);
     let item_min_h = if is_mobile { 48.0 } else { 32.0 };
 
-    reader_adaptive_popover_or_sheet_edge_to_edge(
+    reader_adaptive_popover_or_sheet_configured(
         move || open_cb(),
         move |is_open| set_open_cb(is_open),
         move || tr("ReaderChapters"),
@@ -119,6 +119,7 @@ pub fn reader_chapter_picker(
         280.0,
         0.72,
         true,
+        false,
         trigger,
         move || {
             view()
@@ -263,6 +264,8 @@ pub fn reader_chapter_picker(
                     .keys(move || {
                         chs_memo.with(|v| v.iter().map(|c| c.id.clone()).collect::<Vec<_>>())
                     })
+                    .bounces(false)
+                    .deceleration(0.992)
                     .estimated_item_size(px(item_min_h + 4.0))
                     .initial_scroll_index(untracked(|| {
                         let len = chs_memo.with_untracked(Vec::len);
@@ -289,8 +292,19 @@ pub fn reader_chapter_picker(
                     })
                     .w_full()
                     .h(move || {
-                        px(((chs_memo.with(Vec::len) as f32) * (item_min_h + 4.0))
-                            .clamp(48.0, 320.0))
+                        let content_h = (chs_memo.with(Vec::len) as f32) * (item_min_h + 4.0);
+                        let cap = if is_mobile_platform() {
+                            let win_h = window().height.0;
+                            let insets = effective_safe_insets();
+                            if win_h > 0.0 {
+                                (win_h * 0.72 - 116.0 - insets.bottom).clamp(240.0, 520.0)
+                            } else {
+                                420.0
+                            }
+                        } else {
+                            320.0
+                        };
+                        px(content_h.clamp(48.0, cap))
                     }),
                 )
         },

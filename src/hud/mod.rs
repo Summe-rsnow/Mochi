@@ -17,9 +17,10 @@ use bento::motion::{
 use bento::shell::is_mobile_platform;
 use bento::ui::{
     apply_bottom_sheet_horizontal_padding, bottom_sheet_grabber_style,
-    bottom_sheet_horizontal_padding, bottom_sheet_surface_style, color, radius, styled_popover,
+    bottom_sheet_horizontal_padding, bottom_sheet_surface_style, color, icons, radius,
+    styled_popover,
 };
-use nsh_base::{PopoverEvent, SheetEvent, sheet as base_sheet, theme, tooltip};
+use nsh_base::{PopoverEvent, SheetEvent, button, sheet as base_sheet, theme, tooltip};
 use nsh_core::GlassEffect;
 use nsh_core::element::{ImageSrc, IntoTooltip, StyleRefinement};
 use nsh_core::prelude::*;
@@ -182,6 +183,7 @@ where
         popup_width,
         max_height_fraction,
         false,
+        true,
         trigger,
         build_body,
     )
@@ -215,6 +217,42 @@ where
         popup_width,
         max_height_fraction,
         edge_to_edge_x,
+        true,
+        trigger,
+        build_body,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn reader_adaptive_popover_or_sheet_configured<T, B>(
+    open: impl Fn() -> bool + Clone + 'static,
+    on_open_change: impl Fn(bool) + Clone + 'static,
+    title: impl IntoReactive<SharedString>,
+    placement: Placement,
+    align: Align,
+    offset_pt: f32,
+    popup_width: f32,
+    max_height_fraction: f32,
+    edge_to_edge_x: bool,
+    close_on_swipe: bool,
+    trigger: T,
+    build_body: impl FnOnce() -> B + 'static,
+) -> impl IntoElement
+where
+    T: IntoElement + 'static,
+    B: IntoElement + 'static,
+{
+    reader_adaptive_popover_or_sheet_inner(
+        open,
+        on_open_change,
+        title,
+        placement,
+        align,
+        offset_pt,
+        popup_width,
+        max_height_fraction,
+        edge_to_edge_x,
+        close_on_swipe,
         trigger,
         build_body,
     )
@@ -231,6 +269,7 @@ fn reader_adaptive_popover_or_sheet_inner<T, B>(
     popup_width: f32,
     max_height_fraction: f32,
     edge_to_edge_x: bool,
+    close_on_swipe: bool,
     trigger: T,
     build_body: impl FnOnce() -> B + 'static,
 ) -> impl IntoElement
@@ -242,10 +281,9 @@ where
         let title_rx = title.into_reactive();
         let title_a11y = title_rx.clone().map(Some);
         let max_frac = max_height_fraction.clamp(0.4, 0.92);
-        let header_base = view()
-            .w_full()
-            .gap_2()
-            .child(
+        let close_header_cb = on_open_change.clone();
+        let title_row = if close_on_swipe {
+            view().w_full().child(
                 text(title_rx)
                     .role(AccessibilityRole::Header)
                     .text_sm()
@@ -253,12 +291,46 @@ where
                     .px_1()
                     .text_color(move || reader_color("reader-overlay-foreground")),
             )
-            .child(
-                view()
-                    .h(px(1.0))
-                    .w_full()
-                    .bg(move || reader_color("reader-overlay-border")),
-            );
+        } else {
+            view()
+                .w_full()
+                .pt_2()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    text(title_rx)
+                        .role(AccessibilityRole::Header)
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .px_1()
+                        .text_color(move || reader_color("reader-overlay-foreground")),
+                )
+                .child(
+                    button()
+                        .on_press(move || close_header_cb(false))
+                        .accessibility_label(move || Some(tr("ReaderClose")))
+                        .w(px(40.0))
+                        .h(px(40.0))
+                        .hit_slop(Points(4.0))
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .hover(|s| s.bg(move || reader_color("reader-overlay-border")))
+                        .active(|s| s.bg(move || reader_color("reader-overlay-border")))
+                        .focus_visible(reader_focus_ring)
+                        .child(reader_svg_icon(icons::CLOSE, 18.0, move || {
+                            reader_color("reader-overlay-muted")
+                        })),
+                )
+        };
+        let header_base = view().w_full().gap_2().child(title_row).child(
+            view()
+                .h(px(1.0))
+                .w_full()
+                .bg(move || reader_color("reader-overlay-border")),
+        );
         let header_block = if edge_to_edge_x {
             apply_bottom_sheet_horizontal_padding(header_base)
         } else {
@@ -278,8 +350,8 @@ where
                     .side(Placement::Bottom)
                     .close_on_escape(true)
                     .close_on_backdrop_press(true)
-                    .close_on_swipe(true)
-                    .grabber(true)
+                    .close_on_swipe(close_on_swipe)
+                    .grabber(close_on_swipe)
                     .grabber_style(|s| {
                         bottom_sheet_grabber_style(s)
                             .bg(move || reader_color("reader-overlay-muted").opacity(0.4))

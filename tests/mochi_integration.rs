@@ -1020,6 +1020,16 @@ fn mobile_reader_bottom_sheets_and_orientation_lock() -> Result<(), String> {
     app.press("id:reader-chapter-picker-popup >> label:Chapter 3")?;
     app.wait_for("Chapter 3")?;
 
+    // Reopen chapter picker and verify the explicit header Close button dismisses it cleanly
+    // (swipe-to-dismiss is disabled on the chapter picker to prevent scroll mis-operations).
+    app.press("id:reader-hud-top >> label:Chapters")?;
+    app.wait_for("id:reader-chapter-picker-popup")?;
+    app.press("label:Close")?;
+    app.wait_for_gone(
+        "id:reader-chapter-picker-popup",
+        std::time::Duration::from_secs(2),
+    )?;
+
     // Open Quick Settings mobile bottom_sheet via the 48dp trigger button.
     app.press("id:reader-hud-top >> label:Reader Settings")?;
     app.wait_for("id:reader-quick-settings-popup")?;
