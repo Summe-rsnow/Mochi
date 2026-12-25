@@ -9,8 +9,8 @@ use base64::Engine;
 use bento::sanitize_filename_segment;
 use nsh_core::element::ImageSrc;
 use nsh_core::file_dialog::FileFilter;
-use nsh_core::prelude::file_dialog;
 use nsh_core::geometry::{px, size};
+use nsh_core::prelude::file_dialog;
 
 /// Maximum allowed single image payload (50 MiB).
 pub const MAX_IMAGE_SIZE: u64 = 50 * 1024 * 1024;

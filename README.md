@@ -6,7 +6,7 @@
 
 **NSH 阅读类桌面应用的共享漫画与小说阅读引擎及沉浸式阅读器 UI 库**
 
-基于 **Rust (Edition 2024) + [NSH](https://github.com/longbridge/nsh) `0.11.0` + [Bento](https://github.com/Summe-rsnow/Bento) `v2.2.0` / Motion `2.1`** 构建，为 [**Mango**](https://github.com/Summe-rsnow/Mango)（本地阅读）与 [**Matcha**](https://github.com/Summe-rsnow/Matcha)（在线阅读）提供统一的阅读核心与交互体验。
+基于 **Rust (Edition 2024) + [NSH](https://github.com/longbridge/nsh) `0.11.0` + [Bento](https://github.com/Summe-rsnow/Bento) `v2.2.1` / Motion `2.1`** 构建，为 [**Mango**](https://github.com/Summe-rsnow/Mango)（本地阅读）与 [**Matcha**](https://github.com/Summe-rsnow/Matcha)（在线阅读）提供统一的阅读核心与交互体验。
 
 <p>
   <a href="https://github.com/Summe-rsnow/Mochi/tags"><img src="https://img.shields.io/github/v/tag/Summe-rsnow/Mochi?style=flat-square&label=Tag&color=f472b6" alt="Latest Tag" /></a>
@@ -40,8 +40,8 @@
 
 ```toml
 [dependencies]
-bento = { git = "https://github.com/Summe-rsnow/Bento.git", tag = "v2.2.0" }
-mochi = { git = "https://github.com/Summe-rsnow/Mochi.git", tag = "v2.2.0" }
+bento = { git = "https://github.com/Summe-rsnow/Bento.git", tag = "v2.2.1" }
+mochi = { git = "https://github.com/Summe-rsnow/Mochi.git", tag = "v2.2.1" }
 ```
 
 运行单元测试：

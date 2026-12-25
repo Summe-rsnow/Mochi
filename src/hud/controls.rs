@@ -238,8 +238,12 @@ pub fn reader_top_bar(
         .left_0()
         .right_0()
         .z_index(20)
-        .pt(move || px(effective_safe_insets().top))
-        .h(move || px(effective_safe_insets().top + title_bar().top.0.max(48.0)))
+        .pt(move || px(effective_safe_insets().top + if is_mobile_platform() { 6.0 } else { 0.0 }))
+        .pb(move || px(if is_mobile_platform() { 6.0 } else { 0.0 }))
+        .h(move || {
+            let min_bar_h = if is_mobile_platform() { 61.0 } else { 48.0 };
+            px(effective_safe_insets().top + title_bar().top.0.max(min_bar_h))
+        })
         .pl(move || px(title_bar().left.0.max(effective_safe_insets().left) + 12.0))
         .pr(move || px(title_bar().right.0.max(effective_safe_insets().right) + 12.0))
         .flex_row()

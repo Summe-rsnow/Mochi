@@ -979,6 +979,47 @@ fn mobile_reader_bottom_sheets_and_orientation_lock() -> Result<(), String> {
     .map_err(|e| e.to_string())?;
 
     app.wait_for("id:reader-hud-top")?;
+    let top_bar_bounds = app
+        .screen()
+        .layout("id:reader-hud-top")?
+        .expect("reader-hud-top layout")
+        .bounds;
+    let ch_btn_bounds = app
+        .screen()
+        .layout("id:reader-hud-top >> label:Chapters")?
+        .expect("chapters trigger layout")
+        .bounds;
+    let top_gap = ch_btn_bounds.origin.y.0 - top_bar_bounds.origin.y.0;
+    let bottom_gap = (top_bar_bounds.origin.y.0 + top_bar_bounds.size.height.0)
+        - (ch_btn_bounds.origin.y.0 + ch_btn_bounds.size.height.0);
+    assert!(
+        top_gap >= 6.0 && bottom_gap >= 6.0,
+        "expected >= 6pt vertical clearance around mobile chapter pill, got top={top_gap}, bottom={bottom_gap}"
+    );
+
+    // Open chapter picker bottom sheet and verify row pill stays inset symmetrically from sheet edges.
+    app.press("id:reader-hud-top >> label:Chapters")?;
+    app.wait_for("id:reader-chapter-picker-popup")?;
+    let popup_bounds = app
+        .screen()
+        .layout("id:reader-chapter-picker-popup")?
+        .expect("reader-chapter-picker-popup layout")
+        .bounds;
+    let ch2_bounds = app
+        .screen()
+        .layout("id:reader-chapter-picker-popup >> label:Chapter 2")?
+        .expect("chapter 2 row layout")
+        .bounds;
+    let left_inset = ch2_bounds.origin.x.0 - popup_bounds.origin.x.0;
+    let right_inset = (popup_bounds.origin.x.0 + popup_bounds.size.width.0)
+        - (ch2_bounds.origin.x.0 + ch2_bounds.size.width.0);
+    assert!(
+        left_inset >= 16.0 && right_inset >= 16.0,
+        "expected >= 16pt horizontal inset inside edge-to-edge mobile chapter picker, got left={left_inset}, right={right_inset}"
+    );
+    app.press("id:reader-chapter-picker-popup >> label:Chapter 3")?;
+    app.wait_for("Chapter 3")?;
+
     // Open Quick Settings mobile bottom_sheet via the 48dp trigger button.
     app.press("id:reader-hud-top >> label:Reader Settings")?;
     app.wait_for("id:reader-quick-settings-popup")?;

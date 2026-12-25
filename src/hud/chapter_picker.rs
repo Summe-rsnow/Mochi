@@ -6,7 +6,7 @@ use std::time::Duration;
 use bento::bento_locale;
 use bento::motion::{MotionToken, PRESS_SCALE, effective_duration_for, effective_scale};
 use bento::shell::is_mobile_platform;
-use bento::ui::{icons, radius};
+use bento::ui::{bottom_sheet_horizontal_padding, icons, radius};
 use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
@@ -14,7 +14,8 @@ use crate::i18n::{pages_count, tr};
 use crate::models::ReaderChapterInfo;
 
 use super::{
-    reader_adaptive_popover_or_sheet, reader_color, reader_dark, reader_focus_ring, reader_svg_icon,
+    reader_adaptive_popover_or_sheet_edge_to_edge, reader_color, reader_dark, reader_focus_ring,
+    reader_svg_icon,
 };
 
 /// Unified chapter / volume selector popover shared by both manga and novel readers.
@@ -108,7 +109,7 @@ pub fn reader_chapter_picker(
     let set_open_cb = Rc::clone(&set_open);
     let item_min_h = if is_mobile { 48.0 } else { 32.0 };
 
-    reader_adaptive_popover_or_sheet(
+    reader_adaptive_popover_or_sheet_edge_to_edge(
         move || open_cb(),
         move |is_open| set_open_cb(is_open),
         move || tr("ReaderChapters"),
@@ -117,6 +118,7 @@ pub fn reader_chapter_picker(
         6.0,
         280.0,
         0.72,
+        true,
         trigger,
         move || {
             view()
@@ -125,11 +127,13 @@ pub fn reader_chapter_picker(
                 .child(when(
                     || !is_mobile_platform(),
                     || {
-                        text(move || tr("ReaderChapters"))
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .px_1()
-                            .text_color(move || reader_color("reader-overlay-muted"))
+                        view().w_full().px_3().child(
+                            text(move || tr("ReaderChapters"))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .px_1()
+                                .text_color(move || reader_color("reader-overlay-muted")),
+                        )
                     },
                 ))
                 .child(
@@ -144,99 +148,116 @@ pub fn reader_chapter_picker(
                             let is_active3 = is_active.clone();
                             let is_active4 = is_active.clone();
                             let is_active5 = is_active.clone();
-                            view().w_full().py(px(2.0)).child(
-                                button()
-                                    .on_press(move || {
-                                        let i = at.index();
-                                        let id = untracked(|| {
-                                            chs_memo.with_untracked(|v| {
-                                                v.get(i).map(|c| c.id.clone()).unwrap_or_default()
-                                            })
-                                        });
-                                        close_fn(false);
-                                        sel_fn(i, id);
-                                    })
-                                    .selected(is_active)
-                                    .accessibility_label(move || {
-                                        chs_memo.with(|v| {
-                                            v.get(at.index())
-                                                .map(|c| SharedString::from(c.name.clone()))
+                            view()
+                                .w_full()
+                                .pl(move || {
+                                    if is_mobile_platform() {
+                                        px(bottom_sheet_horizontal_padding().0)
+                                    } else {
+                                        px(12.0)
+                                    }
+                                })
+                                .pr(move || {
+                                    if is_mobile_platform() {
+                                        px(bottom_sheet_horizontal_padding().1)
+                                    } else {
+                                        px(12.0)
+                                    }
+                                })
+                                .py(px(2.0))
+                                .child(
+                                    button()
+                                        .on_press(move || {
+                                            let i = at.index();
+                                            let id = untracked(|| {
+                                                chs_memo.with_untracked(|v| {
+                                                    v.get(i)
+                                                        .map(|c| c.id.clone())
+                                                        .unwrap_or_default()
+                                                })
+                                            });
+                                            close_fn(false);
+                                            sel_fn(i, id);
                                         })
-                                    })
-                                    .w_full()
-                                    .min_h(px(item_min_h))
-                                    .px_2p5()
-                                    .py_1p5()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap_2()
-                                    .rounded(px(6.0))
-                                    .style_when(is_active2, |s| {
-                                        s.bg(move || reader_dark(theme().primary))
-                                    })
-                                    .hover(move |s| {
-                                        let is_active3 = is_active3.clone();
-                                        s.bg(move || {
-                                            if is_active3() {
-                                                reader_dark(theme().primary)
-                                            } else {
-                                                reader_color("reader-overlay-border")
-                                            }
-                                        })
-                                    })
-                                    .focus_visible(reader_focus_ring)
-                                    .child(
-                                        text(move || {
+                                        .selected(is_active)
+                                        .accessibility_label(move || {
                                             chs_memo.with(|v| {
                                                 v.get(at.index())
-                                                    .map(|c| c.name.clone())
-                                                    .unwrap_or_default()
+                                                    .map(|c| SharedString::from(c.name.clone()))
                                             })
                                         })
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .number_of_lines(1)
-                                        .text_xs()
-                                        .text_color(
-                                            move || {
+                                        .w_full()
+                                        .min_h(px(item_min_h))
+                                        .px_2p5()
+                                        .py_1p5()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_2()
+                                        .rounded(px(6.0))
+                                        .style_when(is_active2, |s| {
+                                            s.bg(move || reader_dark(theme().primary))
+                                        })
+                                        .hover(move |s| {
+                                            let is_active3 = is_active3.clone();
+                                            s.bg(move || {
+                                                if is_active3() {
+                                                    reader_dark(theme().primary)
+                                                } else {
+                                                    reader_color("reader-overlay-border")
+                                                }
+                                            })
+                                        })
+                                        .focus_visible(reader_focus_ring)
+                                        .child(
+                                            text(move || {
+                                                chs_memo.with(|v| {
+                                                    v.get(at.index())
+                                                        .map(|c| c.name.clone())
+                                                        .unwrap_or_default()
+                                                })
+                                            })
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .number_of_lines(1)
+                                            .text_xs()
+                                            .text_color(move || {
                                                 if is_active4() {
                                                     reader_dark(theme().primary_foreground)
                                                 } else {
                                                     reader_color("reader-overlay-foreground")
                                                 }
-                                            },
-                                        ),
-                                    )
-                                    .child(when(
-                                        move || {
-                                            chs_memo.with(|v| {
-                                                v.get(at.index())
-                                                    .is_some_and(|c| c.page_count.is_some())
-                                            })
-                                        },
-                                        move || {
-                                            let is_active5 = is_active5.clone();
-                                            text(move || {
-                                                let cnt = chs_memo.with(|v| {
+                                            }),
+                                        )
+                                        .child(when(
+                                            move || {
+                                                chs_memo.with(|v| {
                                                     v.get(at.index())
-                                                        .and_then(|c| c.page_count)
-                                                        .unwrap_or(0)
-                                                });
-                                                pages_count(bento_locale(), cnt)
-                                            })
-                                            .text_xs()
-                                            .tabular_nums()
-                                            .text_color(move || {
-                                                if is_active5() {
-                                                    reader_dark(theme().primary_foreground)
-                                                } else {
-                                                    reader_color("reader-overlay-muted")
-                                                }
-                                            })
-                                        },
-                                    )),
-                            )
+                                                        .is_some_and(|c| c.page_count.is_some())
+                                                })
+                                            },
+                                            move || {
+                                                let is_active5 = is_active5.clone();
+                                                text(move || {
+                                                    let cnt = chs_memo.with(|v| {
+                                                        v.get(at.index())
+                                                            .and_then(|c| c.page_count)
+                                                            .unwrap_or(0)
+                                                    });
+                                                    pages_count(bento_locale(), cnt)
+                                                })
+                                                .text_xs()
+                                                .tabular_nums()
+                                                .text_color(move || {
+                                                    if is_active5() {
+                                                        reader_dark(theme().primary_foreground)
+                                                    } else {
+                                                        reader_color("reader-overlay-muted")
+                                                    }
+                                                })
+                                            },
+                                        )),
+                                )
                         },
                     )
                     .keys(move || {

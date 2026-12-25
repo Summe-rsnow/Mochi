@@ -14,8 +14,11 @@ use bento::motion::{
     MotionToken, OVERLAY_ENTER_MS, TOOLTIP_INTENT_DELAY_MS, effective_duration_for,
     effective_glass, is_glass_enabled, is_reduced_motion,
 };
-use bento::shell::{effective_safe_insets, is_mobile_platform};
-use bento::ui::{color, radius, styled_popover};
+use bento::shell::is_mobile_platform;
+use bento::ui::{
+    apply_bottom_sheet_horizontal_padding, bottom_sheet_grabber_style,
+    bottom_sheet_horizontal_padding, bottom_sheet_surface_style, color, radius, styled_popover,
+};
 use nsh_base::{PopoverEvent, SheetEvent, sheet as base_sheet, theme, tooltip};
 use nsh_core::GlassEffect;
 use nsh_core::element::{ImageSrc, IntoTooltip, StyleRefinement};
@@ -169,10 +172,98 @@ where
     T: IntoElement + 'static,
     B: IntoElement + 'static,
 {
+    reader_adaptive_popover_or_sheet_inner(
+        open,
+        on_open_change,
+        title,
+        placement,
+        align,
+        offset_pt,
+        popup_width,
+        max_height_fraction,
+        false,
+        trigger,
+        build_body,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn reader_adaptive_popover_or_sheet_edge_to_edge<T, B>(
+    open: impl Fn() -> bool + Clone + 'static,
+    on_open_change: impl Fn(bool) + Clone + 'static,
+    title: impl IntoReactive<SharedString>,
+    placement: Placement,
+    align: Align,
+    offset_pt: f32,
+    popup_width: f32,
+    max_height_fraction: f32,
+    edge_to_edge_x: bool,
+    trigger: T,
+    build_body: impl FnOnce() -> B + 'static,
+) -> impl IntoElement
+where
+    T: IntoElement + 'static,
+    B: IntoElement + 'static,
+{
+    reader_adaptive_popover_or_sheet_inner(
+        open,
+        on_open_change,
+        title,
+        placement,
+        align,
+        offset_pt,
+        popup_width,
+        max_height_fraction,
+        edge_to_edge_x,
+        trigger,
+        build_body,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn reader_adaptive_popover_or_sheet_inner<T, B>(
+    open: impl Fn() -> bool + Clone + 'static,
+    on_open_change: impl Fn(bool) + Clone + 'static,
+    title: impl IntoReactive<SharedString>,
+    placement: Placement,
+    align: Align,
+    offset_pt: f32,
+    popup_width: f32,
+    max_height_fraction: f32,
+    edge_to_edge_x: bool,
+    trigger: T,
+    build_body: impl FnOnce() -> B + 'static,
+) -> impl IntoElement
+where
+    T: IntoElement + 'static,
+    B: IntoElement + 'static,
+{
     if is_mobile_platform() {
         let title_rx = title.into_reactive();
         let title_a11y = title_rx.clone().map(Some);
         let max_frac = max_height_fraction.clamp(0.4, 0.92);
+        let header_base = view()
+            .w_full()
+            .gap_2()
+            .child(
+                text(title_rx)
+                    .role(AccessibilityRole::Header)
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .px_1()
+                    .text_color(move || reader_color("reader-overlay-foreground")),
+            )
+            .child(
+                view()
+                    .h(px(1.0))
+                    .w_full()
+                    .bg(move || reader_color("reader-overlay-border")),
+            );
+        let header_block = if edge_to_edge_x {
+            apply_bottom_sheet_horizontal_padding(header_base)
+        } else {
+            header_base
+        };
         view()
             .window_drag(false)
             .child(trigger)
@@ -190,36 +281,23 @@ where
                     .close_on_swipe(true)
                     .grabber(true)
                     .grabber_style(|s| {
-                        s.w(px(36.0))
-                            .h(px(4.0))
-                            .mt_2p5()
-                            .mb_1()
-                            .self_center()
-                            .rounded_full()
+                        bottom_sheet_grabber_style(s)
                             .bg(move || reader_color("reader-overlay-muted").opacity(0.4))
                     })
                     .accessibility_label(title_a11y)
                     .backdrop_style(|s| s.bg(move || reader_dark(color("scrim"))))
                     .popup_style(move |s| {
-                        let insets = effective_safe_insets();
-                        let (pad_l, pad_r) = insets.horizontal_safe_margin(16.0);
-                        let pad_b = insets.bottom + 16.0;
-                        s.w_full()
-                            .max_w(px(560.0))
-                            .mx(auto())
-                            .max_h(relative(max_frac))
-                            .rounded_t(px(22.0))
-                            .border_t_1()
-                            .border_l_1()
-                            .border_r_1()
+                        let (pad_l, pad_r) = bottom_sheet_horizontal_padding();
+                        let styled = bottom_sheet_surface_style(s, max_frac, 16.0)
                             .border_color(move || reader_color("reader-overlay-border"))
                             .bg(move || reader_color("reader-overlay"))
                             .text_color(move || reader_color("reader-overlay-foreground"))
-                            .style_when(is_glass_enabled, apply_reader_glass)
-                            .shadow_lg()
-                            .pl(px(pad_l))
-                            .pr(px(pad_r))
-                            .pb(px(pad_b))
+                            .style_when(is_glass_enabled, apply_reader_glass);
+                        if edge_to_edge_x {
+                            styled
+                        } else {
+                            styled.pl(px(pad_l)).pr(px(pad_r))
+                        }
                     })
                     .child(
                         view()
@@ -227,20 +305,7 @@ where
                             .min_h(px(0.0))
                             .gap_2()
                             .pt_1()
-                            .child(
-                                text(title_rx)
-                                    .role(AccessibilityRole::Header)
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .px_1()
-                                    .text_color(move || reader_color("reader-overlay-foreground")),
-                            )
-                            .child(
-                                view()
-                                    .h(px(1.0))
-                                    .w_full()
-                                    .bg(move || reader_color("reader-overlay-border")),
-                            )
+                            .child(header_block)
                             .child(build_body()),
                     ),
             )
@@ -257,10 +322,14 @@ where
             .align(align)
             .offset(px(offset_pt))
             .popup_style(move |s| {
-                reader_popover_surface(s)
+                let styled = reader_popover_surface(s)
                     .w(px(popup_width))
-                    .p_3()
-                    .style_when(is_glass_enabled, apply_reader_glass)
+                    .style_when(is_glass_enabled, apply_reader_glass);
+                if edge_to_edge_x {
+                    styled.py_3()
+                } else {
+                    styled.p_3()
+                }
             })
             .trigger(trigger)
             .child(build_body())

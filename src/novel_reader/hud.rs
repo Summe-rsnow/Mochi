@@ -7,17 +7,18 @@ use bento::motion::{
     is_glass_enabled,
 };
 use bento::shell::is_mobile_platform;
-use bento::ui::{color, icons, radius};
+use bento::ui::{apply_bottom_sheet_horizontal_padding, color, icons, radius};
 use nsh_base::{button, theme};
 use nsh_core::element::ImageSrc;
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;
 
 use crate::hud::{
-    apply_reader_glass, bind_reader_overlay_entrance, reader_adaptive_popover_or_sheet,
-    reader_chapter_picker, reader_color, reader_dark, reader_focus_ring, reader_hint_tooltip,
-    reader_icon_button, reader_orientation_picker, reader_segmented_group, reader_segmented_item,
-    reader_toggle_switch, reader_top_bar,
+    apply_reader_glass, bind_reader_overlay_entrance,
+    reader_adaptive_popover_or_sheet_edge_to_edge, reader_chapter_picker, reader_color,
+    reader_dark, reader_focus_ring, reader_hint_tooltip, reader_icon_button,
+    reader_orientation_picker, reader_segmented_group, reader_segmented_item, reader_toggle_switch,
+    reader_top_bar,
 };
 use crate::i18n::tr;
 use crate::models::ReaderChapterInfo;
@@ -240,7 +241,7 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
 
     view()
         .window_drag(false)
-        .child(reader_adaptive_popover_or_sheet(
+        .child(reader_adaptive_popover_or_sheet_edge_to_edge(
             move || (h_open.quick_settings_open)(),
             move |open| (h_open_change.set_quick_settings_open)(open),
             move || tr("ReaderSettings"),
@@ -249,6 +250,7 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
             6.0,
             320.0,
             0.78,
+            is_mobile,
             trigger,
             move || {
                 let body = view()
@@ -410,7 +412,7 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
                     scroll()
                         .w_full()
                         .max_h(relative(0.68))
-                        .child(body)
+                        .child(apply_bottom_sheet_horizontal_padding(body))
                         .into_element()
                 } else {
                     body.into_element()
