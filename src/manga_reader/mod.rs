@@ -42,7 +42,9 @@ pub struct MangaReaderHost {
     pub request_image: Rc<dyn Fn(&str)>,
     pub page: Rc<dyn Fn() -> usize>,
     pub set_page: Rc<dyn Fn(usize)>,
+    /// Visual-left navigation action: hosts step backward in LTR mode and forward when `rtl` is `true`.
     pub prev_page: Rc<dyn Fn()>,
+    /// Visual-right navigation action: hosts step forward in LTR mode and backward when `rtl` is `true`.
     pub next_page: Rc<dyn Fn()>,
     pub mode: Rc<dyn Fn() -> ReadingMode>,
     pub set_mode: Rc<dyn Fn(ReadingMode)>,
@@ -274,7 +276,7 @@ pub fn manga_reader_screen_with_hooks(
             on_key_with(
                 "escape",
                 KeyOptions {
-                    when: When::Always,
+                    when: When::Auto,
                     ..Default::default()
                 },
                 move |_| {

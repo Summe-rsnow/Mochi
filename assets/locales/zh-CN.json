@@ -72,5 +72,8 @@
   "ReaderOrientation": "屏幕方向",
   "OrientationSystem": "自动",
   "OrientationPortrait": "竖屏",
-  "OrientationLandscape": "横屏"
+  "OrientationLandscape": "横屏",
+  "ReaderToggleHud": "显示/隐藏菜单",
+  "ReaderTapPrev": "上一页区域",
+  "ReaderTapNext": "下一页区域"
 }

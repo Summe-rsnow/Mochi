@@ -153,6 +153,17 @@ pub(crate) fn apply_reader_glass(s: StyleRefinement) -> StyleRefinement {
     s.glass_effect(effective_glass(GlassEffect::Regular.interactive()))
 }
 
+#[derive(Clone, Copy)]
+struct ReaderOverlayOptions {
+    placement: Placement,
+    align: Align,
+    offset_pt: f32,
+    popup_width: f32,
+    max_height_fraction: f32,
+    edge_to_edge_x: bool,
+    close_on_swipe: bool,
+}
+
 /// Adaptive reader overlay: anchored [`reader_styled_popover`] on desktop, or a dark-themed
 /// native `nsh_base::sheet()` bottom drawer with drag handle, predictive back, and swipe
 /// dismissal on mobile (`PLAN-002` / `PLAN-003`).
@@ -177,13 +188,15 @@ where
         open,
         on_open_change,
         title,
-        placement,
-        align,
-        offset_pt,
-        popup_width,
-        max_height_fraction,
-        false,
-        true,
+        ReaderOverlayOptions {
+            placement,
+            align,
+            offset_pt,
+            popup_width,
+            max_height_fraction,
+            edge_to_edge_x: false,
+            close_on_swipe: true,
+        },
         trigger,
         build_body,
     )
@@ -211,13 +224,15 @@ where
         open,
         on_open_change,
         title,
-        placement,
-        align,
-        offset_pt,
-        popup_width,
-        max_height_fraction,
-        edge_to_edge_x,
-        true,
+        ReaderOverlayOptions {
+            placement,
+            align,
+            offset_pt,
+            popup_width,
+            max_height_fraction,
+            edge_to_edge_x,
+            close_on_swipe: true,
+        },
         trigger,
         build_body,
     )
@@ -246,30 +261,25 @@ where
         open,
         on_open_change,
         title,
-        placement,
-        align,
-        offset_pt,
-        popup_width,
-        max_height_fraction,
-        edge_to_edge_x,
-        close_on_swipe,
+        ReaderOverlayOptions {
+            placement,
+            align,
+            offset_pt,
+            popup_width,
+            max_height_fraction,
+            edge_to_edge_x,
+            close_on_swipe,
+        },
         trigger,
         build_body,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn reader_adaptive_popover_or_sheet_inner<T, B>(
     open: impl Fn() -> bool + Clone + 'static,
     on_open_change: impl Fn(bool) + Clone + 'static,
     title: impl IntoReactive<SharedString>,
-    placement: Placement,
-    align: Align,
-    offset_pt: f32,
-    popup_width: f32,
-    max_height_fraction: f32,
-    edge_to_edge_x: bool,
-    close_on_swipe: bool,
+    opts: ReaderOverlayOptions,
     trigger: T,
     build_body: impl FnOnce() -> B + 'static,
 ) -> impl IntoElement
@@ -277,6 +287,15 @@ where
     T: IntoElement + 'static,
     B: IntoElement + 'static,
 {
+    let ReaderOverlayOptions {
+        placement,
+        align,
+        offset_pt,
+        popup_width,
+        max_height_fraction,
+        edge_to_edge_x,
+        close_on_swipe,
+    } = opts;
     if is_mobile_platform() {
         let title_rx = title.into_reactive();
         let title_a11y = title_rx.clone().map(Some);
@@ -359,7 +378,6 @@ where
                     .accessibility_label(title_a11y)
                     .backdrop_style(|s| s.bg(move || reader_dark(color("scrim"))))
                     .popup_style(move |s| {
-                        let (pad_l, pad_r) = bottom_sheet_horizontal_padding();
                         let styled = bottom_sheet_surface_style(s, max_frac, 16.0)
                             .border_color(move || reader_color("reader-overlay-border"))
                             .bg(move || reader_color("reader-overlay"))
@@ -368,7 +386,9 @@ where
                         if edge_to_edge_x {
                             styled
                         } else {
-                            styled.pl(px(pad_l)).pr(px(pad_r))
+                            styled
+                                .pl(move || px(bottom_sheet_horizontal_padding().0))
+                                .pr(move || px(bottom_sheet_horizontal_padding().1))
                         }
                     })
                     .child(

@@ -10,7 +10,7 @@ use bento::sanitize_filename_segment;
 use nsh_core::element::ImageSrc;
 use nsh_core::file_dialog::FileFilter;
 use nsh_core::geometry::{px, size};
-use nsh_core::prelude::file_dialog;
+use nsh_core::prelude::{blocking, file_dialog};
 
 /// Maximum allowed single image payload (50 MiB).
 pub const MAX_IMAGE_SIZE: u64 = 50 * 1024 * 1024;
@@ -152,6 +152,11 @@ impl ImageLruCache {
                 .max_decoded_bytes
                 .is_some_and(|limit| new_decoded > limit)
         {
+            if let Some(old) = self.entries.remove(&key) {
+                self.total_bytes = self.total_bytes.saturating_sub(old.image.data_url.len());
+                self.total_decoded_bytes =
+                    self.total_decoded_bytes.saturating_sub(old.decoded_bytes);
+            }
             return;
         }
         let stamp = self.bump_stamp();
@@ -389,9 +394,15 @@ pub async fn save_page_bytes_dialog(
         .file_name(&filename)
         .filter(FileFilter::new("Image", [ext, "jpg", "png", "webp"]));
     match dialog.save_file().await {
-        Ok(Some(dest)) => std::fs::write(&dest, bytes)
-            .map(|()| SavePageOutcome::Saved(dest))
-            .map_err(|e| SavePageError::WriteFailed(e.to_string())),
+        Ok(Some(dest)) => {
+            let data = bytes.to_vec();
+            let dest_write = dest.clone();
+            blocking(move || std::fs::write(&dest_write, &data))
+                .await
+                .map_err(|e| SavePageError::WriteFailed(e.to_string()))?
+                .map(|()| SavePageOutcome::Saved(dest))
+                .map_err(|e| SavePageError::WriteFailed(e.to_string()))
+        }
         Ok(None) => Ok(SavePageOutcome::Cancelled),
         Err(e) => Err(SavePageError::DialogFailed(e)),
     }
@@ -403,11 +414,13 @@ pub fn save_page_bytes_to_dirs(
     bytes: &[u8],
     dirs: &[PathBuf],
 ) -> Result<PathBuf, String> {
+    let base = filename.rsplit(['/', '\\']).next().unwrap_or(filename);
+    let safe_name = sanitize_filename_segment(base);
     let mut last_err = String::from("no writable output directory");
     for dir in dirs {
         match std::fs::create_dir_all(dir) {
             Ok(()) => {
-                let dest = dir.join(filename);
+                let dest = dir.join(&safe_name);
                 match std::fs::write(&dest, bytes) {
                     Ok(()) => return Ok(dest),
                     Err(e) => last_err = e.to_string(),
@@ -632,6 +645,44 @@ mod tests {
         let png = b"\x89PNG\r\n\x1a\nxxxx";
         let name = suggested_page_filename("My:Series?", "Ch.1 / Intro", 4, png);
         assert_eq!(name, "My_Series__Ch.1 _ Intro_p005.png");
+    }
+
+    #[test]
+    fn replacing_existing_key_with_oversized_payload_removes_stale_entry() {
+        let item = |payload: &str| CachedImage {
+            data_url: payload.to_owned(),
+            width: 10.0,
+            height: 20.0,
+        };
+        let mut cache = ImageLruCache::new(4, 10);
+        cache.insert("k".into(), item("abcd"));
+        assert_eq!(cache.stats().encoded_bytes, 4);
+        assert!(cache.get("k").is_some());
+
+        cache.insert("k".into(), item("12345678901"));
+        assert!(cache.get("k").is_none());
+        assert_eq!(cache.len(), 0);
+        assert_eq!(cache.stats().encoded_bytes, 0);
+        assert_eq!(cache.stats().estimated_decoded_bytes, 0);
+    }
+
+    #[test]
+    fn save_page_bytes_to_dirs_sanitizes_path_traversal() {
+        let dir = std::env::temp_dir().join(format!(
+            "mochi-save-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let saved =
+            save_page_bytes_to_dirs("../../evil/page.png", b"png", std::slice::from_ref(&dir))
+                .expect("save should succeed inside target dir");
+        assert_eq!(saved.parent(), Some(dir.as_path()));
+        let fname = saved.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        assert_eq!(fname, "page.png");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

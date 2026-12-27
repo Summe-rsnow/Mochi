@@ -193,18 +193,33 @@ pub fn novel_reader_screen_with_hooks(
     let chapters_memo = computed(move || (h_chs_memo.chapters)());
     let chapter_count_memo = computed(move || chapters_memo.with(Vec::len));
 
+    let h_sc = host.clone();
+    let convert_sc = computed(move || (h_sc.settings)().convert_sc);
+    let h_cols_setting = host.clone();
+    let columns_setting = computed(move || (h_cols_setting.settings)().columns);
+    let h_page_mode = host.clone();
+    let page_mode = computed(move || (h_page_mode.settings)().page_mode);
+    let h_layout = host.clone();
+    let layout_settings = computed(move || {
+        let s = (h_layout.settings)();
+        (
+            s.font_size,
+            s.line_height_pct,
+            s.paragraph_spacing,
+            s.padding,
+            s.vertical_padding,
+        )
+    });
+
     let h_blocks = host.clone();
     let effective_blocks = computed(move || {
         let raw = (h_blocks.blocks)();
-        let sc = (h_blocks.settings)().convert_sc;
-        convert_blocks(&raw, sc)
+        convert_blocks(&raw, convert_sc.get())
     });
 
-    let h_cols = host.clone();
     let effective_columns = computed(move || {
-        let s = (h_cols.settings)();
         let (vw, _) = viewport_size.get();
-        if s.columns == NovelColumns::Double && vw >= 760.0 {
+        if columns_setting.get() == NovelColumns::Double && vw >= 760.0 {
             NovelColumns::Double
         } else {
             NovelColumns::Single
@@ -214,7 +229,8 @@ pub fn novel_reader_screen_with_hooks(
     let h_pages = host.clone();
     let pages = computed(move || {
         let blocks = effective_blocks.get();
-        let s = (h_pages.settings)();
+        let (font_size, line_height_pct, paragraph_spacing, padding, vertical_padding) =
+            layout_settings.get();
         let (vw, vh) = viewport_size.get();
         let insets = reader_safe_insets();
         let usable_vw = (vw - insets.left - insets.right).max(200.0);
@@ -233,11 +249,11 @@ pub fn novel_reader_screen_with_hooks(
             &blocks,
             usable_vw,
             usable_vh,
-            s.font_size as f32,
-            s.line_height_pct as f32 / 100.0,
-            s.paragraph_spacing as f32,
-            s.padding as f32,
-            s.vertical_padding as f32,
+            font_size as f32,
+            line_height_pct as f32 / 100.0,
+            paragraph_spacing as f32,
+            padding as f32,
+            vertical_padding as f32,
             bottom_reserve,
             cols,
         )
@@ -250,7 +266,7 @@ pub fn novel_reader_screen_with_hooks(
     effect(move || {
         let list = pages.get();
         let cols = effective_columns.get();
-        let is_scroll = (h_align.settings)().page_mode == NovelPageMode::Scroll;
+        let is_scroll = page_mode.get() == NovelPageMode::Scroll;
         let offset = untracked(|| (h_align.char_offset)());
         if list.is_empty() {
             page_idx.set(0);
@@ -436,7 +452,7 @@ pub fn novel_reader_screen_with_hooks(
         on_key_with(
             "escape",
             KeyOptions {
-                when: When::Always,
+                when: When::Auto,
                 ..Default::default()
             },
             move |_| {
@@ -514,8 +530,7 @@ pub fn novel_reader_screen_with_hooks(
     let flip_next_btn = trigger_flip.clone();
     let flip_wheel = trigger_flip.clone();
     let last_wheel_turn: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
-    let h_scroll_mode = host.clone();
-    let is_scroll_mode = move || (h_scroll_mode.settings)().page_mode == NovelPageMode::Scroll;
+    let is_scroll_mode = move || page_mode.get() == NovelPageMode::Scroll;
 
     let h_wheel = host.clone();
     let h_bg = host.clone();
@@ -609,7 +624,6 @@ pub fn novel_reader_screen_with_hooks(
                 let cover_out_opacity = cover_out_opacity;
                 let flip_p_zone = flip_prev_btn.clone();
                 let flip_n_zone = flip_next_btn.clone();
-                let is_scroll_mode = is_scroll_mode.clone();
 
                 when(
                     move || (h_err_check.error)().is_some(),
@@ -637,7 +651,7 @@ pub fn novel_reader_screen_with_hooks(
                     let scroll_ref_surface = scroll_ref_body;
                     let pending_restore_surface = Rc::clone(&pending_body);
                     let suppress_surface = Rc::clone(&suppress_body);
-                    when(is_scroll_mode.clone(), move || {
+                    when(is_scroll_mode, move || {
                         novel_scroll_surface(
                             h_scroll.clone(),
                             effective_blocks,
@@ -655,6 +669,7 @@ pub fn novel_reader_screen_with_hooks(
                         novel_paginated_surface(
                             h_pag.clone(),
                             pages,
+                            chapter_count_memo,
                             page_idx,
                             effective_columns,
                             prev_under_snap,

@@ -42,7 +42,7 @@ pub fn reader_status_bar(
         }
         status.update(|s| s.time_hhmm = current_time_hhmm());
         let gen_loop = Rc::clone(&poll_gen);
-        spawn(async move {
+        let task = spawn(async move {
             if let Ok(initial) = blocking(read_system_status).await {
                 if gen_loop.get() != my_gen || !polling_active.get_untracked() {
                     return;
@@ -62,6 +62,7 @@ pub fn reader_status_bar(
                 }
             }
         });
+        cleanup(move || task.cancel());
     });
 
     let is_mobile = bento::shell::is_mobile_platform();

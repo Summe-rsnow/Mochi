@@ -11,9 +11,17 @@ use nsh_core::Haptic;
 use nsh_core::prelude::*;
 
 use crate::hud::{reader_color, reader_svg_icon};
+use crate::i18n::tr;
 use crate::models::FitMode;
 
 use super::MangaReaderHost;
+
+/// Visual swipe direction helper: dragging left (`delta < 0.0`) pulls the visual-right page
+/// into view (`next_page`), while dragging right (`delta > 0.0`) pulls the visual-left page
+/// into view (`prev_page`). Hosts handle RTL logical inversion inside `prev_page` / `next_page`.
+pub(super) fn swipe_triggers_visual_right(delta: f32) -> bool {
+    delta < 0.0
+}
 
 fn page_fallback_placeholder() -> impl IntoElement {
     view()
@@ -198,8 +206,10 @@ pub(super) fn pageflip_reader_view(
     let h_single = host.clone();
     let h_swipe_up = host.clone();
     let h_swipe_press_up = host.clone();
+    let h_prev_label = host.clone();
     let h_prev = host.clone();
     let h_hud = host.clone();
+    let h_next_label = host.clone();
     let h_next = host;
 
     view()
@@ -293,7 +303,8 @@ pub(super) fn pageflip_reader_view(
                         .is_none_or(|prev| now.duration_since(prev) >= Duration::from_millis(180));
                     if allow {
                         st_touch_end.set(Some(now));
-                        let go_next = if dx.abs() >= 36.0 { dx < 0.0 } else { vx < 0.0 };
+                        let delta = if dx.abs() >= 36.0 { dx } else { vx };
+                        let go_visual_right = swipe_triggers_visual_right(delta);
                         if is_mobile_platform() {
                             bento::motion::trigger_haptic(Haptic::Selection);
                         }
@@ -301,7 +312,7 @@ pub(super) fn pageflip_reader_view(
                         // Defer page/chapter switch out of on_responder_release so the
                         // touch responder finishes releasing cleanly before loading unmounts this view.
                         spawn(async move {
-                            if go_next {
+                            if go_visual_right {
                                 (h_defer.next_page)();
                             } else {
                                 (h_defer.prev_page)();
@@ -369,7 +380,7 @@ pub(super) fn pageflip_reader_view(
                 let dy = ey - sy;
                 if dx.abs() >= 48.0 && dx.abs() > dy.abs() * 1.2 {
                     dm_up.set(true);
-                    if dx < 0.0 {
+                    if swipe_triggers_visual_right(dx) {
                         (h_swipe_up.next_page)();
                     } else {
                         (h_swipe_up.prev_page)();
@@ -384,7 +395,7 @@ pub(super) fn pageflip_reader_view(
                 let dy = ey - sy;
                 if dx.abs() >= 48.0 && dx.abs() > dy.abs() * 1.2 {
                     dm_press_up.set(true);
-                    if dx < 0.0 {
+                    if swipe_triggers_visual_right(dx) {
                         (h_swipe_press_up.next_page)();
                     } else {
                         (h_swipe_press_up.prev_page)();
@@ -465,28 +476,70 @@ pub(super) fn pageflip_reader_view(
                 .absolute()
                 .inset_0()
                 .flex_row()
-                .child(view().w(relative(0.25)).h_full().on_press(move || {
-                    if !dm_left.replace(false) {
-                        let h = h_prev.clone();
-                        spawn(async move { (h.prev_page)() });
-                    }
-                }))
+                .child(
+                    view()
+                        .w(relative(0.25))
+                        .h_full()
+                        .role(AccessibilityRole::Button)
+                        .label(move || {
+                            if (h_prev_label.rtl)() {
+                                tr("ReaderTapNext")
+                            } else {
+                                tr("ReaderTapPrev")
+                            }
+                        })
+                        .on_press(move || {
+                            if !dm_left.replace(false) {
+                                let h = h_prev.clone();
+                                spawn(async move { (h.prev_page)() });
+                            }
+                        }),
+                )
                 .child(
                     view()
                         .test_id("reader-tap-toggle-hud")
                         .w(relative(0.50))
                         .h_full()
+                        .role(AccessibilityRole::Button)
+                        .label(move || tr("ReaderToggleHud"))
                         .on_press(move || {
                             if !dm_center.replace(false) {
                                 (h_hud.toggle_hud)();
                             }
                         }),
                 )
-                .child(view().w(relative(0.25)).h_full().on_press(move || {
-                    if !dm_right.replace(false) {
-                        let h = h_next.clone();
-                        spawn(async move { (h.next_page)() });
-                    }
-                })),
+                .child(
+                    view()
+                        .w(relative(0.25))
+                        .h_full()
+                        .role(AccessibilityRole::Button)
+                        .label(move || {
+                            if (h_next_label.rtl)() {
+                                tr("ReaderTapPrev")
+                            } else {
+                                tr("ReaderTapNext")
+                            }
+                        })
+                        .on_press(move || {
+                            if !dm_right.replace(false) {
+                                let h = h_next.clone();
+                                spawn(async move { (h.next_page)() });
+                            }
+                        }),
+                ),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::swipe_triggers_visual_right;
+
+    #[test]
+    fn swipe_direction_maps_to_visual_neighbors() {
+        // Dragging left (negative dx) pulls the visual-right page (`next_page`);
+        // dragging right (positive dx) pulls the visual-left page (`prev_page`).
+        // Hosts perform RTL logical inversion inside `prev_page` / `next_page`.
+        assert!(swipe_triggers_visual_right(-60.0));
+        assert!(!swipe_triggers_visual_right(60.0));
+    }
 }

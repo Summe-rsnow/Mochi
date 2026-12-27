@@ -10,10 +10,9 @@ use bento::ui::{icons, radius};
 use nsh_base::button;
 use nsh_core::Haptic;
 use nsh_core::LineHeight;
-use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 
-use crate::hud::reader_focus_ring;
+use crate::hud::{reader_focus_ring, reader_svg_icon};
 use crate::i18n::tr;
 use crate::novel::{NovelBlock, NovelColumns, NovelPageMode, NovelPageSlice};
 
@@ -183,6 +182,7 @@ pub(super) fn novel_scroll_surface(
 pub(super) fn novel_paginated_surface(
     host: NovelReaderHost,
     pages: Memo<Vec<NovelPageSlice>>,
+    chapter_count: Memo<usize>,
     page_idx: Signal<usize>,
     columns: Memo<NovelColumns>,
     prev_under_snap: Signal<Option<SpreadSnapshot>>,
@@ -278,8 +278,14 @@ pub(super) fn novel_paginated_surface(
                 let total = pages.with_untracked(Vec::len);
                 let cur = page_idx.get_untracked();
                 let ch_idx = untracked(|| (h_touch_move.chapter_index)());
+                let ch_count = chapter_count.get_untracked();
                 let at_start = cur == 0 && ch_idx == 0;
-                let at_end = cur + 1 >= total;
+                let step = if columns.get_untracked() == NovelColumns::Double {
+                    2
+                } else {
+                    1
+                };
+                let at_end = cur + step >= total && ch_idx + 1 >= ch_count;
                 let damped = if (raw_dx > 0.0 && at_start) || (raw_dx < 0.0 && at_end) {
                     (raw_dx * 0.25).clamp(-60.0, 60.0)
                 } else {
@@ -462,21 +468,42 @@ pub(super) fn novel_paginated_surface(
                 .left_0()
                 .right_0()
                 .flex_row()
-                .child(view().w(relative(0.22)).h_full().on_press(move || {
-                    if !dm_left.replace(false) {
-                        fp_left(-1);
-                    }
-                }))
-                .child(view().flex_1().h_full().on_press(move || {
-                    if !dm_center.replace(false) {
-                        (h_hud.toggle_hud)();
-                    }
-                }))
-                .child(view().w(relative(0.22)).h_full().on_press(move || {
-                    if !dm_right.replace(false) {
-                        fn_right(1);
-                    }
-                })),
+                .child(
+                    view()
+                        .w(relative(0.22))
+                        .h_full()
+                        .role(AccessibilityRole::Button)
+                        .label(move || tr("ReaderTapPrev"))
+                        .on_press(move || {
+                            if !dm_left.replace(false) {
+                                fp_left(-1);
+                            }
+                        }),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .h_full()
+                        .role(AccessibilityRole::Button)
+                        .label(move || tr("ReaderToggleHud"))
+                        .on_press(move || {
+                            if !dm_center.replace(false) {
+                                (h_hud.toggle_hud)();
+                            }
+                        }),
+                )
+                .child(
+                    view()
+                        .w(relative(0.22))
+                        .h_full()
+                        .role(AccessibilityRole::Button)
+                        .label(move || tr("ReaderTapNext"))
+                        .on_press(move || {
+                            if !dm_right.replace(false) {
+                                fn_right(1);
+                            }
+                        }),
+                ),
         )
 }
 
@@ -626,7 +653,7 @@ fn render_novel_block(
                 .into_element()
         }
         NovelBlock::Illustration { src, .. } => {
-            (host.request_image)(&src);
+            untracked(|| (host.request_image)(&src));
             let src_get = src.clone();
             let src_click = src;
             let h_img = host;
@@ -660,11 +687,7 @@ fn render_novel_block(
                                     .border_color(move || hb.border())
                                     .items_center()
                                     .justify_center()
-                                    .child(
-                                        svg(ImageSrc::svg_markup(icons::IMAGE))
-                                            .size(px(24.0))
-                                            .text_color(move || hm.muted()),
-                                    )
+                                    .child(reader_svg_icon(icons::IMAGE, 24.0, move || hm.muted()))
                                     .into_element()
                             }
                         })),

@@ -72,5 +72,8 @@
   "ReaderOrientation": "Orientation",
   "OrientationSystem": "Auto",
   "OrientationPortrait": "Portrait",
-  "OrientationLandscape": "Landscape"
+  "OrientationLandscape": "Landscape",
+  "ReaderToggleHud": "Toggle controls",
+  "ReaderTapPrev": "Previous page",
+  "ReaderTapNext": "Next page"
 }

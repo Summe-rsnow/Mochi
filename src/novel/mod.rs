@@ -266,8 +266,25 @@ pub fn paginate_blocks_with_reserve(
     };
     let usable_height =
         (viewport_height - vertical_padding * 2.0 - bottom_reserve.max(0.0)).max(180.0);
-    let em_per_line = (content_max / (font_size * 1.02)).max(10.0);
-    let line_height = font_size * line_height_mult;
+    let safe_font = if font_size.is_finite() {
+        font_size
+    } else {
+        16.0
+    }
+    .max(1.0);
+    let safe_lh_mult = if line_height_mult.is_finite() {
+        line_height_mult
+    } else {
+        1.5
+    }
+    .max(0.5);
+    let safe_para_spacing = if paragraph_spacing.is_finite() && paragraph_spacing >= 0.0 {
+        paragraph_spacing
+    } else {
+        0.0
+    };
+    let em_per_line = (content_max / (safe_font * 1.02)).max(10.0);
+    let line_height = (safe_font * safe_lh_mult).max(1.0);
 
     let mut pages: Vec<NovelPageSlice> = Vec::new();
     let mut current_blocks: Vec<NovelBlock> = Vec::new();
@@ -311,7 +328,7 @@ pub fn paginate_blocks_with_reserve(
             NovelBlock::Heading { text, char_offset } => {
                 let heading_lines = measure_lines(text, (em_per_line * 0.85).max(8.0));
                 let heading_h =
-                    heading_lines as f32 * (line_height * 1.25) + paragraph_spacing * 1.5;
+                    heading_lines as f32 * (line_height * 1.25) + safe_para_spacing * 1.5;
                 if !current_blocks.is_empty() && current_height + heading_h > usable_height {
                     flush(
                         &mut pages,
@@ -342,7 +359,7 @@ pub fn paginate_blocks_with_reserve(
                         remaining.to_owned()
                     };
                     let lines_needed = measure_lines(&effective, em_per_line);
-                    let chunk_h = lines_needed as f32 * line_height + paragraph_spacing;
+                    let chunk_h = lines_needed as f32 * line_height + safe_para_spacing;
 
                     if current_height + chunk_h <= usable_height {
                         if current_blocks.is_empty() {
@@ -355,16 +372,19 @@ pub fn paginate_blocks_with_reserve(
                         current_height += chunk_h;
                         remaining = "";
                     } else {
-                        let rem_h = usable_height - current_height;
-                        let fit_lines = (rem_h / line_height).floor() as usize;
+                        let rem_h = (usable_height - current_height).max(0.0);
+                        let mut fit_lines = (rem_h / line_height).floor() as usize;
                         if fit_lines == 0 {
-                            flush(
-                                &mut pages,
-                                &mut current_blocks,
-                                &mut current_height,
-                                current_start_offset,
-                            );
-                            continue;
+                            if !current_blocks.is_empty() {
+                                flush(
+                                    &mut pages,
+                                    &mut current_blocks,
+                                    &mut current_height,
+                                    current_start_offset,
+                                );
+                                continue;
+                            }
+                            fit_lines = 1;
                         }
                         let (take_bytes, take_chars) =
                             take_fitting_prefix(remaining, em_per_line, fit_lines, indent);
@@ -634,6 +654,40 @@ mod tests {
         assert!(larger_font[restored].start_char_offset <= mid_anchor);
         if restored + 1 < larger_font.len() {
             assert!(larger_font[restored + 1].start_char_offset > mid_anchor);
+        }
+    }
+
+    #[test]
+    fn paginator_terminates_on_extreme_or_invalid_line_heights() {
+        let blocks = vec![NovelBlock::Paragraph {
+            text: "这是一段用来防止死循环的边界测试文本。".repeat(3),
+            char_offset: 0,
+        }];
+        for (fs, lh, ps) in [
+            (200.0, 2.0, 8.0),
+            (18.0, 20.0, 8.0),
+            (0.0, 0.0, 8.0),
+            (-12.0, -3.0, -50.0),
+            (f32::NAN, f32::NAN, f32::NAN),
+            (18.0, 1.5, f32::INFINITY),
+            (18.0, 1.5, f32::NEG_INFINITY),
+        ] {
+            let pages = paginate_blocks_with_reserve(
+                &blocks,
+                320.0,
+                220.0,
+                fs,
+                lh,
+                ps,
+                20.0,
+                10.0,
+                10.0,
+                NovelColumns::Single,
+            );
+            assert!(
+                !pages.is_empty(),
+                "expected pages for fs={fs}, lh={lh}, ps={ps}"
+            );
         }
     }
 }

@@ -92,11 +92,12 @@ pub fn reader_chapter_picker(
                 let lr = list_ef;
                 let flag_async = Rc::clone(&flag_ef);
                 lr.scroll_to_index(target as u32, percentage(0.5), px(0.0), false);
-                spawn(async move {
+                let task = spawn(async move {
                     timer(Duration::from_millis(32)).await;
                     lr.scroll_to_index(target as u32, percentage(0.5), px(0.0), false);
                     flag_async.set(true);
                 });
+                cleanup(move || task.cancel());
             } else {
                 flag_ef.set(false);
             }
