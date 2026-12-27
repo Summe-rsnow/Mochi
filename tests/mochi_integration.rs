@@ -534,8 +534,11 @@ fn novel_reader_headless_flow_covers_prev_chapter_at_end_conversion_and_chapters
     assert_eq!(*ev_check.0.prev_chapter_at_end.lock().unwrap(), 1);
     assert_eq!(*ev_check.0.prev_chapter.lock().unwrap(), 0);
 
-    // Open typography settings and enable Trad -> Simp conversion.
+    // Open typography settings (default Typography tab), switch to More tab, and enable Trad -> Simp conversion.
     app.press("label:Reader Settings")?;
+    app.wait_for("Typography")?;
+    app.wait_for("Theme")?;
+    app.press("More")?;
     app.wait_for("Trad → Simp")?;
     app.press("label:Trad → Simp")?;
     app.wait_for("异世界转生")?;

@@ -74,6 +74,8 @@
   "OrientationPortrait": "竖屏",
   "OrientationLandscape": "横屏",
   "ReaderToggleHud": "显示/隐藏菜单",
+  "NovelSettingsTabLayout": "排版",
+  "NovelSettingsTabMore": "更多",
   "ReaderTapPrev": "上一页区域",
   "ReaderTapNext": "下一页区域"
 }

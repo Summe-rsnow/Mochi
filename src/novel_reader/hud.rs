@@ -15,10 +15,10 @@ use nsh_core::prelude::*;
 
 use crate::hud::{
     apply_reader_glass, bind_reader_overlay_entrance,
-    reader_adaptive_popover_or_sheet_edge_to_edge, reader_chapter_picker, reader_color,
+    reader_adaptive_popover_or_sheet_live_preview, reader_chapter_picker, reader_color,
     reader_dark, reader_focus_ring, reader_hint_tooltip, reader_icon_button,
-    reader_orientation_picker, reader_segmented_group, reader_segmented_item, reader_toggle_switch,
-    reader_top_bar,
+    reader_orientation_picker, reader_segmented_group, reader_segmented_item_fill,
+    reader_toggle_switch, reader_top_bar,
 };
 use crate::i18n::tr;
 use crate::models::ReaderChapterInfo;
@@ -201,7 +201,7 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
     let mode_btn = move |mode: NovelPageMode, key: &'static str| {
         let hc = h_mode.clone();
         let hs = h_mode.clone();
-        reader_segmented_item(
+        reader_segmented_item_fill(
             move || (hc.settings)().page_mode == mode,
             move || tr(key),
             move || (hs.set_page_mode)(mode),
@@ -212,12 +212,14 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
     let col_btn = move |cols: NovelColumns, key: &'static str| {
         let hc = h_cols.clone();
         let hs = h_cols.clone();
-        reader_segmented_item(
+        reader_segmented_item_fill(
             move || (hc.settings)().columns == cols,
             move || tr(key),
             move || (hs.set_columns)(cols),
         )
     };
+
+    let settings_tab = signal(0u8);
 
     let h_fs_v = host.clone();
     let h_fs_d = host.clone();
@@ -241,7 +243,7 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
 
     view()
         .window_drag(false)
-        .child(reader_adaptive_popover_or_sheet_edge_to_edge(
+        .child(reader_adaptive_popover_or_sheet_live_preview(
             move || (h_open.quick_settings_open)(),
             move |open| (h_open_change.set_quick_settings_open)(open),
             move || tr("ReaderSettings"),
@@ -249,169 +251,281 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
             Align::End,
             6.0,
             320.0,
-            0.78,
+            0.46,
             is_mobile,
             trigger,
             move || {
+                let theme_sw_fn = theme_swatch.clone();
+                let mode_btn_fn = mode_btn.clone();
+                let col_btn_fn = col_btn.clone();
+
                 let body = view()
                     .test_id("novel-quick-settings-popup")
-                    .gap_3()
+                    .gap_2p5()
                     .child(
-                        view()
-                            .gap_1p5()
-                            .child(
-                                text(move || tr("NovelPageMode"))
-                                    .text_xs()
-                                    .text_color(move || reader_color("reader-overlay-muted")),
-                            )
-                            .child(
-                                reader_segmented_group()
-                                    .child(mode_btn(NovelPageMode::Slide, "NovelModeSlide"))
-                                    .child(mode_btn(NovelPageMode::Cover, "NovelModeCover"))
-                                    .child(mode_btn(NovelPageMode::Fade, "NovelModeFade"))
-                                    .child(mode_btn(NovelPageMode::Scroll, "NovelModeScroll")),
-                            ),
+                        reader_segmented_group()
+                            .w_full()
+                            .child(reader_segmented_item_fill(
+                                move || settings_tab.get() == 0,
+                                move || tr("NovelSettingsTabLayout"),
+                                move || settings_tab.set(0),
+                            ))
+                            .child(reader_segmented_item_fill(
+                                move || settings_tab.get() == 1,
+                                move || tr("NovelSettingsTabMore"),
+                                move || settings_tab.set(1),
+                            )),
                     )
                     .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                text(move || tr("NovelColumns"))
-                                    .text_xs()
-                                    .text_color(move || reader_color("reader-overlay-muted")),
-                            )
-                            .child(
-                                reader_segmented_group()
-                                    .child(col_btn(NovelColumns::Single, "NovelColumnsSingle"))
-                                    .child(col_btn(NovelColumns::Double, "NovelColumnsDouble")),
-                            ),
-                    )
-                    .child(
-                        view()
-                            .gap_1p5()
-                            .child(
-                                text(move || tr("NovelTheme"))
-                                    .text_xs()
-                                    .text_color(move || reader_color("reader-overlay-muted")),
-                            )
-                            .child(
+                        when(
+                            move || settings_tab.get() == 0,
+                            move || {
+                                let ts = theme_sw_fn.clone();
+                                let cb = col_btn_fn.clone();
+                                let h_fs_v = h_fs_v.clone();
+                                let h_fs_d = h_fs_d.clone();
+                                let h_fs_i = h_fs_i.clone();
+                                let h_lh_v = h_lh_v.clone();
+                                let h_lh_d = h_lh_d.clone();
+                                let h_lh_i = h_lh_i.clone();
                                 view()
-                                    .flex_row()
-                                    .gap_1p5()
-                                    .child(theme_swatch(NovelThemePreset::Paper, "NovelThemePaper"))
-                                    .child(theme_swatch(NovelThemePreset::Sepia, "NovelThemeSepia"))
-                                    .child(theme_swatch(NovelThemePreset::Green, "NovelThemeGreen"))
-                                    .child(theme_swatch(NovelThemePreset::Slate, "NovelThemeSlate"))
-                                    .child(theme_swatch(NovelThemePreset::Oled, "NovelThemeOled")),
-                            ),
-                    )
-                    .child(stepper_row(
-                        "NovelFontSize",
-                        Rc::new(move || format!("{}pt", (h_fs_v.settings)().font_size)),
-                        Rc::new(move || {
-                            (h_fs_d.set_font_size)((h_fs_d.settings)().font_size.saturating_sub(1))
+                                    .gap_2p5()
+                                    .child(
+                                        view()
+                                            .gap_1p5()
+                                            .child(
+                                                text(move || tr("NovelTheme"))
+                                                    .text_xs()
+                                                    .text_color(move || {
+                                                        reader_color("reader-overlay-muted")
+                                                    }),
+                                            )
+                                            .child(
+                                                view()
+                                                    .flex_row()
+                                                    .gap_1p5()
+                                                    .child(ts(
+                                                        NovelThemePreset::Paper,
+                                                        "NovelThemePaper",
+                                                    ))
+                                                    .child(ts(
+                                                        NovelThemePreset::Sepia,
+                                                        "NovelThemeSepia",
+                                                    ))
+                                                    .child(ts(
+                                                        NovelThemePreset::Green,
+                                                        "NovelThemeGreen",
+                                                    ))
+                                                    .child(ts(
+                                                        NovelThemePreset::Slate,
+                                                        "NovelThemeSlate",
+                                                    ))
+                                                    .child(ts(
+                                                        NovelThemePreset::Oled,
+                                                        "NovelThemeOled",
+                                                    )),
+                                            ),
+                                    )
+                                    .child(stepper_row(
+                                        "NovelFontSize",
+                                        Rc::new(move || {
+                                            format!("{}pt", (h_fs_v.settings)().font_size)
+                                        }),
+                                        Rc::new(move || {
+                                            (h_fs_d.set_font_size)(
+                                                (h_fs_d.settings)().font_size.saturating_sub(1),
+                                            )
+                                        }),
+                                        Rc::new(move || {
+                                            (h_fs_i.set_font_size)(
+                                                (h_fs_i.settings)().font_size + 1,
+                                            )
+                                        }),
+                                    ))
+                                    .child(stepper_row(
+                                        "NovelLineHeight",
+                                        Rc::new(move || {
+                                            format!(
+                                                "{:.1}x",
+                                                (h_lh_v.settings)().line_height_pct as f32 / 100.0
+                                            )
+                                        }),
+                                        Rc::new(move || {
+                                            (h_lh_d.set_line_height_pct)(
+                                                (h_lh_d.settings)()
+                                                    .line_height_pct
+                                                    .saturating_sub(10),
+                                            )
+                                        }),
+                                        Rc::new(move || {
+                                            (h_lh_i.set_line_height_pct)(
+                                                (h_lh_i.settings)().line_height_pct + 10,
+                                            )
+                                        }),
+                                    ))
+                                    .child(
+                                        view()
+                                            .gap_1p5()
+                                            .child(
+                                                text(move || tr("NovelColumns"))
+                                                    .text_xs()
+                                                    .text_color(move || {
+                                                        reader_color("reader-overlay-muted")
+                                                    }),
+                                            )
+                                            .child(
+                                                reader_segmented_group()
+                                                    .w_full()
+                                                    .child(cb(
+                                                        NovelColumns::Single,
+                                                        "NovelColumnsSingle",
+                                                    ))
+                                                    .child(cb(
+                                                        NovelColumns::Double,
+                                                        "NovelColumnsDouble",
+                                                    )),
+                                            ),
+                                    )
+                            },
+                        )
+                        .otherwise(move || {
+                            let mb = mode_btn_fn.clone();
+                            let h_pd_v = h_pd_v.clone();
+                            let h_pd_d = h_pd_d.clone();
+                            let h_pd_i = h_pd_i.clone();
+                            let h_vp_v = h_vp_v.clone();
+                            let h_vp_d = h_vp_d.clone();
+                            let h_vp_i = h_vp_i.clone();
+                            let h_pg_v = h_pg_v.clone();
+                            let h_pg_d = h_pg_d.clone();
+                            let h_pg_i = h_pg_i.clone();
+                            let h_sc_c = h_sc_c.clone();
+                            let h_sc_s = h_sc_s.clone();
+                            let h_sb_c = h_sb_c.clone();
+                            let h_sb_s = h_sb_s.clone();
+                            view()
+                                .gap_2p5()
+                                .child(
+                                    view()
+                                        .gap_1p5()
+                                        .child(
+                                            text(move || tr("NovelPageMode")).text_xs().text_color(
+                                                move || reader_color("reader-overlay-muted"),
+                                            ),
+                                        )
+                                        .child(
+                                            reader_segmented_group()
+                                                .w_full()
+                                                .child(mb(NovelPageMode::Slide, "NovelModeSlide"))
+                                                .child(mb(NovelPageMode::Cover, "NovelModeCover"))
+                                                .child(mb(NovelPageMode::Fade, "NovelModeFade"))
+                                                .child(mb(
+                                                    NovelPageMode::Scroll,
+                                                    "NovelModeScroll",
+                                                )),
+                                        ),
+                                )
+                                .child(stepper_row(
+                                    "NovelPadding",
+                                    Rc::new(move || format!("{}px", (h_pd_v.settings)().padding)),
+                                    Rc::new(move || {
+                                        (h_pd_d.set_padding)(
+                                            (h_pd_d.settings)().padding.saturating_sub(4),
+                                        )
+                                    }),
+                                    Rc::new(move || {
+                                        (h_pd_i.set_padding)((h_pd_i.settings)().padding + 4)
+                                    }),
+                                ))
+                                .child(stepper_row(
+                                    "NovelVerticalPadding",
+                                    Rc::new(move || {
+                                        format!("{}px", (h_vp_v.settings)().vertical_padding)
+                                    }),
+                                    Rc::new(move || {
+                                        (h_vp_d.set_vertical_padding)(
+                                            (h_vp_d.settings)().vertical_padding.saturating_sub(4),
+                                        )
+                                    }),
+                                    Rc::new(move || {
+                                        (h_vp_i.set_vertical_padding)(
+                                            (h_vp_i.settings)().vertical_padding + 4,
+                                        )
+                                    }),
+                                ))
+                                .child(stepper_row(
+                                    "NovelParagraphSpacing",
+                                    Rc::new(move || {
+                                        format!("{}px", (h_pg_v.settings)().paragraph_spacing)
+                                    }),
+                                    Rc::new(move || {
+                                        (h_pg_d.set_paragraph_spacing)(
+                                            (h_pg_d.settings)().paragraph_spacing.saturating_sub(2),
+                                        )
+                                    }),
+                                    Rc::new(move || {
+                                        (h_pg_i.set_paragraph_spacing)(
+                                            (h_pg_i.settings)().paragraph_spacing + 2,
+                                        )
+                                    }),
+                                ))
+                                .child(when(is_mobile_platform, || {
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_between()
+                                        .child(
+                                            text(move || tr("ReaderOrientation"))
+                                                .text_xs()
+                                                .text_color(move || {
+                                                    reader_color("reader-overlay-muted")
+                                                }),
+                                        )
+                                        .child(reader_orientation_picker())
+                                }))
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_between()
+                                        .child(
+                                            text(move || tr("NovelConvertSc"))
+                                                .text_xs()
+                                                .text_color(move || {
+                                                    reader_color("reader-overlay-foreground")
+                                                }),
+                                        )
+                                        .child(reader_toggle_switch(
+                                            move || (h_sc_c.settings)().convert_sc,
+                                            move || Some(tr("NovelConvertSc")),
+                                            move |v| (h_sc_s.set_convert_sc)(v),
+                                        )),
+                                )
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_between()
+                                        .child(
+                                            text(move || tr("ReaderStatusBar"))
+                                                .text_xs()
+                                                .text_color(move || {
+                                                    reader_color("reader-overlay-foreground")
+                                                }),
+                                        )
+                                        .child(reader_toggle_switch(
+                                            move || (h_sb_c.show_status_bar)(),
+                                            move || Some(tr("ReaderStatusBar")),
+                                            move |v| (h_sb_s.set_show_status_bar)(v),
+                                        )),
+                                )
                         }),
-                        Rc::new(move || (h_fs_i.set_font_size)((h_fs_i.settings)().font_size + 1)),
-                    ))
-                    .child(stepper_row(
-                        "NovelLineHeight",
-                        Rc::new(move || {
-                            format!("{:.1}x", (h_lh_v.settings)().line_height_pct as f32 / 100.0)
-                        }),
-                        Rc::new(move || {
-                            (h_lh_d.set_line_height_pct)(
-                                (h_lh_d.settings)().line_height_pct.saturating_sub(10),
-                            )
-                        }),
-                        Rc::new(move || {
-                            (h_lh_i.set_line_height_pct)((h_lh_i.settings)().line_height_pct + 10)
-                        }),
-                    ))
-                    .child(stepper_row(
-                        "NovelPadding",
-                        Rc::new(move || format!("{}px", (h_pd_v.settings)().padding)),
-                        Rc::new(move || {
-                            (h_pd_d.set_padding)((h_pd_d.settings)().padding.saturating_sub(4))
-                        }),
-                        Rc::new(move || (h_pd_i.set_padding)((h_pd_i.settings)().padding + 4)),
-                    ))
-                    .child(stepper_row(
-                        "NovelVerticalPadding",
-                        Rc::new(move || format!("{}px", (h_vp_v.settings)().vertical_padding)),
-                        Rc::new(move || {
-                            (h_vp_d.set_vertical_padding)(
-                                (h_vp_d.settings)().vertical_padding.saturating_sub(4),
-                            )
-                        }),
-                        Rc::new(move || {
-                            (h_vp_i.set_vertical_padding)((h_vp_i.settings)().vertical_padding + 4)
-                        }),
-                    ))
-                    .child(stepper_row(
-                        "NovelParagraphSpacing",
-                        Rc::new(move || format!("{}px", (h_pg_v.settings)().paragraph_spacing)),
-                        Rc::new(move || {
-                            (h_pg_d.set_paragraph_spacing)(
-                                (h_pg_d.settings)().paragraph_spacing.saturating_sub(2),
-                            )
-                        }),
-                        Rc::new(move || {
-                            (h_pg_i.set_paragraph_spacing)(
-                                (h_pg_i.settings)().paragraph_spacing + 2,
-                            )
-                        }),
-                    ))
-                    .child(when(is_mobile_platform, || {
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                text(move || tr("ReaderOrientation"))
-                                    .text_xs()
-                                    .text_color(move || reader_color("reader-overlay-muted")),
-                            )
-                            .child(reader_orientation_picker())
-                    }))
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                text(move || tr("NovelConvertSc"))
-                                    .text_xs()
-                                    .text_color(move || reader_color("reader-overlay-foreground")),
-                            )
-                            .child(reader_toggle_switch(
-                                move || (h_sc_c.settings)().convert_sc,
-                                move || Some(tr("NovelConvertSc")),
-                                move |v| (h_sc_s.set_convert_sc)(v),
-                            )),
-                    )
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                text(move || tr("ReaderStatusBar"))
-                                    .text_xs()
-                                    .text_color(move || reader_color("reader-overlay-foreground")),
-                            )
-                            .child(reader_toggle_switch(
-                                move || (h_sb_c.show_status_bar)(),
-                                move || Some(tr("ReaderStatusBar")),
-                                move |v| (h_sb_s.set_show_status_bar)(v),
-                            )),
                     );
 
                 if is_mobile_platform() {
                     scroll()
                         .w_full()
-                        .max_h(relative(0.68))
+                        .max_h(relative(0.36))
                         .child(apply_bottom_sheet_horizontal_padding(body))
                         .into_element()
                 } else {

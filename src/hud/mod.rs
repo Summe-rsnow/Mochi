@@ -162,6 +162,7 @@ struct ReaderOverlayOptions {
     max_height_fraction: f32,
     edge_to_edge_x: bool,
     close_on_swipe: bool,
+    live_preview: bool,
 }
 
 /// Adaptive reader overlay: anchored [`reader_styled_popover`] on desktop, or a dark-themed
@@ -196,6 +197,7 @@ where
             max_height_fraction,
             edge_to_edge_x: false,
             close_on_swipe: true,
+            live_preview: false,
         },
         trigger,
         build_body,
@@ -203,7 +205,7 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn reader_adaptive_popover_or_sheet_edge_to_edge<T, B>(
+pub(crate) fn reader_adaptive_popover_or_sheet_live_preview<T, B>(
     open: impl Fn() -> bool + Clone + 'static,
     on_open_change: impl Fn(bool) + Clone + 'static,
     title: impl IntoReactive<SharedString>,
@@ -232,6 +234,7 @@ where
             max_height_fraction,
             edge_to_edge_x,
             close_on_swipe: true,
+            live_preview: true,
         },
         trigger,
         build_body,
@@ -269,6 +272,7 @@ where
             max_height_fraction,
             edge_to_edge_x,
             close_on_swipe,
+            live_preview: false,
         },
         trigger,
         build_body,
@@ -295,6 +299,7 @@ where
         max_height_fraction,
         edge_to_edge_x,
         close_on_swipe,
+        live_preview,
     } = opts;
     if is_mobile_platform() {
         let title_rx = title.into_reactive();
@@ -376,7 +381,13 @@ where
                             .bg(move || reader_color("reader-overlay-muted").opacity(0.4))
                     })
                     .accessibility_label(title_a11y)
-                    .backdrop_style(|s| s.bg(move || reader_dark(color("scrim"))))
+                    .backdrop_style(move |s| {
+                        if live_preview {
+                            s.bg(move || reader_dark(color("scrim")).opacity(0.08))
+                        } else {
+                            s.bg(move || reader_dark(color("scrim")))
+                        }
+                    })
                     .popup_style(move |s| {
                         let styled = bottom_sheet_surface_style(s, max_frac, 16.0)
                             .border_color(move || reader_color("reader-overlay-border"))

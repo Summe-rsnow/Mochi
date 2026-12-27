@@ -42,16 +42,40 @@ pub fn reader_segmented_item(
     label: impl IntoReactive<SharedString>,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
+    reader_segmented_item_inner(active, label, on_press, false)
+}
+
+/// Equal-width segmented control item that expands to fill a full-width `reader_segmented_group().w_full()`.
+pub fn reader_segmented_item_fill(
+    active: impl Fn() -> bool + Clone + 'static,
+    label: impl IntoReactive<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    reader_segmented_item_inner(active, label, on_press, true)
+}
+
+fn reader_segmented_item_inner(
+    active: impl Fn() -> bool + Clone + 'static,
+    label: impl IntoReactive<SharedString>,
+    on_press: impl Fn() + 'static,
+    fill: bool,
+) -> impl IntoElement {
     let a1 = active.clone();
     let a2 = active.clone();
     let a3 = active.clone();
     let a4 = active;
-    button()
+    let item_h = if fill && is_mobile_platform() {
+        34.0
+    } else if fill {
+        26.0
+    } else {
+        24.0
+    };
+    let mut btn = button()
         .on_press(on_press)
         .selected(a1)
-        .h(px(24.0))
-        .px(px(9.0))
-        .flex_shrink_0()
+        .h(px(item_h))
+        .px(px(if fill { 6.0 } else { 9.0 }))
         .items_center()
         .justify_center()
         .rounded(px(6.0))
@@ -69,15 +93,26 @@ pub fn reader_segmented_item(
         .active(|s| s.scale(move || effective_scale(PRESS_SCALE)))
         .transition_transform()
         .duration(move || effective_duration_for(MotionToken::Press))
-        .focus_visible(reader_focus_ring)
-        .child(text(label).text_xs().style_with(move |s| {
-            if a4() {
-                s.font_weight(FontWeight::MEDIUM)
-                    .text_color(move || reader_dark(theme().accent_foreground))
-            } else {
-                s.text_color(move || reader_color("reader-overlay-muted"))
-            }
-        }))
+        .focus_visible(reader_focus_ring);
+    btn = if fill {
+        btn.flex_1().min_w(px(0.0))
+    } else {
+        btn.flex_shrink_0()
+    };
+    btn.child(
+        text(label)
+            .text_xs()
+            .number_of_lines(1)
+            .truncate()
+            .style_with(move |s| {
+                if a4() {
+                    s.font_weight(FontWeight::MEDIUM)
+                        .text_color(move || reader_dark(theme().accent_foreground))
+                } else {
+                    s.text_color(move || reader_color("reader-overlay-muted"))
+                }
+            }),
+    )
 }
 
 /// Toggle switch styled for dark reader popovers.

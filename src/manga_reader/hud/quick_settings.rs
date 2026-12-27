@@ -6,14 +6,15 @@ use bento::motion::{
     MotionToken, PRESS_ICON_SCALE, PRESS_SCALE, effective_duration_for, effective_scale,
 };
 use bento::shell::is_mobile_platform;
-use bento::ui::{icons, radius};
+use bento::ui::{apply_bottom_sheet_horizontal_padding, icons, radius};
 use nsh_base::button;
 use nsh_core::prelude::*;
 
 use crate::hud::{
-    reader_adaptive_popover_or_sheet, reader_chapter_picker, reader_color, reader_focus_ring,
-    reader_hint_tooltip, reader_icon_button, reader_orientation_picker, reader_segmented_group,
-    reader_segmented_item, reader_svg_icon, reader_toggle_switch,
+    reader_adaptive_popover_or_sheet_live_preview, reader_chapter_picker, reader_color,
+    reader_focus_ring, reader_hint_tooltip, reader_icon_button, reader_orientation_picker,
+    reader_segmented_group, reader_segmented_item, reader_segmented_item_fill, reader_svg_icon,
+    reader_toggle_switch,
 };
 use crate::i18n::tr;
 use crate::models::{FitMode, PageLayout, ReadingMode};
@@ -100,7 +101,7 @@ pub(super) fn quick_settings_popover(
     let fit_item = move |mode: FitMode, key: &'static str| {
         let hc = h_fit.clone();
         let hs = h_fit.clone();
-        reader_segmented_item(
+        reader_segmented_item_fill(
             move || (hc.fit_mode)() == mode,
             move || tr(key),
             move || (hs.set_fit_mode)(mode),
@@ -114,7 +115,7 @@ pub(super) fn quick_settings_popover(
         wrap = wrap.tooltip(reader_hint_tooltip(move || tr("ReaderSettings")));
     }
 
-    wrap.child(reader_adaptive_popover_or_sheet(
+    wrap.child(reader_adaptive_popover_or_sheet_live_preview(
         move || (h_open.quick_settings_open)(),
         move |open| (h_open_ch.set_quick_settings_open)(open),
         move || tr("ReaderSettings"),
@@ -122,7 +123,8 @@ pub(super) fn quick_settings_popover(
         Align::End,
         6.0,
         312.0,
-        0.78,
+        0.48,
+        is_mobile,
         trigger,
         move || {
             let h_m1 = h_m1.clone();
@@ -139,9 +141,9 @@ pub(super) fn quick_settings_popover(
             let h_sb_c = h_sb_c.clone();
             let h_sb_s = h_sb_s.clone();
 
-            view()
+            let body = view()
                 .test_id("reader-quick-settings-popup")
-                .gap_3()
+                .gap_2p5()
                 .child(when(
                     || !is_mobile_platform(),
                     || {
@@ -203,14 +205,23 @@ pub(super) fn quick_settings_popover(
                         )
                     },
                 ))
-                .child(quick_settings_row(
-                    "ReaderFit",
-                    reader_segmented_group()
-                        .child(fit_item(FitMode::Width, "FitModeWidth"))
-                        .child(fit_item(FitMode::Height, "FitModeHeight"))
-                        .child(fit_item(FitMode::Best, "FitModeBest"))
-                        .child(fit_item(FitMode::Actual, "FitModeActual")),
-                ))
+                .child(
+                    view()
+                        .gap_1p5()
+                        .child(
+                            text(move || tr("ReaderFit"))
+                                .text_xs()
+                                .text_color(move || reader_color("reader-overlay-muted")),
+                        )
+                        .child(
+                            reader_segmented_group()
+                                .w_full()
+                                .child(fit_item(FitMode::Width, "FitModeWidth"))
+                                .child(fit_item(FitMode::Height, "FitModeHeight"))
+                                .child(fit_item(FitMode::Best, "FitModeBest"))
+                                .child(fit_item(FitMode::Actual, "FitModeActual")),
+                        ),
+                )
                 .child(when(is_mobile_platform, || {
                     quick_settings_row("ReaderOrientation", reader_orientation_picker())
                 }))
@@ -288,7 +299,17 @@ pub(super) fn quick_settings_popover(
                                 zoom.set(next);
                             },
                         )),
-                ))
+                ));
+
+            if is_mobile_platform() {
+                scroll()
+                    .w_full()
+                    .max_h(relative(0.38))
+                    .child(apply_bottom_sheet_horizontal_padding(body))
+                    .into_element()
+            } else {
+                body.into_element()
+            }
         },
     ))
 }

@@ -74,6 +74,8 @@
   "OrientationPortrait": "Portrait",
   "OrientationLandscape": "Landscape",
   "ReaderToggleHud": "Toggle controls",
+  "NovelSettingsTabLayout": "Typography",
+  "NovelSettingsTabMore": "More",
   "ReaderTapPrev": "Previous page",
   "ReaderTapNext": "Next page"
 }
