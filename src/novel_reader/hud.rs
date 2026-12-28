@@ -17,7 +17,7 @@ use crate::hud::{
     apply_reader_glass, bind_reader_overlay_entrance,
     reader_adaptive_popover_or_sheet_live_preview, reader_chapter_picker, reader_color,
     reader_dark, reader_focus_ring, reader_hint_tooltip, reader_icon_button,
-    reader_orientation_picker, reader_segmented_group, reader_segmented_item_fill,
+    reader_orientation_picker, reader_segmented_group_full, reader_segmented_item_fill,
     reader_toggle_switch, reader_top_bar,
 };
 use crate::i18n::tr;
@@ -261,10 +261,10 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
 
                 let body = view()
                     .test_id("novel-quick-settings-popup")
+                    .w_full()
                     .gap_2p5()
                     .child(
-                        reader_segmented_group()
-                            .w_full()
+                        reader_segmented_group_full()
                             .child(reader_segmented_item_fill(
                                 move || settings_tab.get() == 0,
                                 move || tr("NovelSettingsTabLayout"),
@@ -374,8 +374,7 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
                                                     }),
                                             )
                                             .child(
-                                                reader_segmented_group()
-                                                    .w_full()
+                                                reader_segmented_group_full()
                                                     .child(cb(
                                                         NovelColumns::Single,
                                                         "NovelColumnsSingle",
@@ -414,8 +413,7 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
                                             ),
                                         )
                                         .child(
-                                            reader_segmented_group()
-                                                .w_full()
+                                            reader_segmented_group_full()
                                                 .child(mb(NovelPageMode::Slide, "NovelModeSlide"))
                                                 .child(mb(NovelPageMode::Cover, "NovelModeCover"))
                                                 .child(mb(NovelPageMode::Fade, "NovelModeFade"))

@@ -13,8 +13,8 @@ use nsh_core::prelude::*;
 use crate::hud::{
     reader_adaptive_popover_or_sheet_live_preview, reader_chapter_picker, reader_color,
     reader_focus_ring, reader_hint_tooltip, reader_icon_button, reader_orientation_picker,
-    reader_segmented_group, reader_segmented_item, reader_segmented_item_fill, reader_svg_icon,
-    reader_toggle_switch,
+    reader_segmented_group, reader_segmented_group_full, reader_segmented_item,
+    reader_segmented_item_fill, reader_svg_icon, reader_toggle_switch,
 };
 use crate::i18n::tr;
 use crate::models::{FitMode, PageLayout, ReadingMode};
@@ -143,6 +143,7 @@ pub(super) fn quick_settings_popover(
 
             let body = view()
                 .test_id("reader-quick-settings-popup")
+                .w_full()
                 .gap_2p5()
                 .child(when(
                     || !is_mobile_platform(),
@@ -214,8 +215,7 @@ pub(super) fn quick_settings_popover(
                                 .text_color(move || reader_color("reader-overlay-muted")),
                         )
                         .child(
-                            reader_segmented_group()
-                                .w_full()
+                            reader_segmented_group_full()
                                 .child(fit_item(FitMode::Width, "FitModeWidth"))
                                 .child(fit_item(FitMode::Height, "FitModeHeight"))
                                 .child(fit_item(FitMode::Best, "FitModeBest"))

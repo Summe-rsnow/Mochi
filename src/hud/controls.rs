@@ -23,8 +23,7 @@ use super::{
     reader_hint_tooltip, reader_svg_icon, reader_window_controls,
 };
 
-/// Segmented control container styled for dark reader popovers.
-pub fn reader_segmented_group() -> View {
+fn reader_segmented_group_base() -> View {
     view()
         .flex_row()
         .items_center()
@@ -34,6 +33,19 @@ pub fn reader_segmented_group() -> View {
         .border_1()
         .border_color(move || reader_color("reader-overlay-border"))
         .bg(move || reader_dark(theme().muted))
+}
+
+/// Segmented control container styled for dark reader popovers.
+///
+/// Defaults to hugging its children (`self_start` + `flex_shrink_0`) so it never
+/// stretches with empty trailing space inside vertical flex columns.
+pub fn reader_segmented_group() -> View {
+    reader_segmented_group_base().self_start().flex_shrink_0()
+}
+
+/// Full-width segmented control container paired with [`reader_segmented_item_fill`].
+pub fn reader_segmented_group_full() -> View {
+    reader_segmented_group_base().w_full()
 }
 
 /// Segmented control item styled for dark reader popovers.

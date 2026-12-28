@@ -6,7 +6,8 @@ use bento::motion::set_simulated_reduce_motion;
 use bento::shell::desktop_window;
 use mochi::hud::{
     apply_frameless_reader_chrome, bind_frameless_reader_chrome, reader_icon_button,
-    reader_segmented_group, reader_segmented_item, reader_status_bar, reader_toggle_switch,
+    reader_segmented_group, reader_segmented_group_full, reader_segmented_item,
+    reader_segmented_item_fill, reader_status_bar, reader_toggle_switch,
 };
 use mochi::novel::{NovelBlock, NovelPageMode};
 use mochi::{
@@ -1041,5 +1042,72 @@ fn mobile_reader_bottom_sheets_and_orientation_lock() -> Result<(), String> {
     app.wait_for("Portrait")?;
     app.wait_for("Landscape")?;
     app.press("Landscape")?;
+    Ok(())
+}
+
+#[test]
+fn reader_segmented_groups_hug_or_equal_fill_correctly() -> Result<(), String> {
+    #[component]
+    fn SegmentedLayoutApp() -> impl IntoElement {
+        view()
+            .w(px(380.0))
+            .gap_3()
+            .child(
+                reader_segmented_group()
+                    .test_id("hug-group")
+                    .child(reader_segmented_item(|| true, "A", || {}))
+                    .child(reader_segmented_item(|| false, "B", || {})),
+            )
+            .child(
+                reader_segmented_group_full()
+                    .test_id("fill-group")
+                    .child(reader_segmented_item_fill(|| true, "Slide", || {}))
+                    .child(reader_segmented_item_fill(|| false, "Cover", || {}))
+                    .child(reader_segmented_item_fill(|| false, "Fade", || {}))
+                    .child(reader_segmented_item_fill(|| false, "Scroll", || {})),
+            )
+    }
+
+    let tokens = nsh_base::tokens_of(Some(DEFAULT_THEME_JSON)).expect("tokens");
+    let mut cfg = EngineConfig::new(Root::of::<SegmentedLayoutApp>().tokens(tokens));
+    cfg.viewport = Size::new(Points(400.0), Points(300.0));
+    cfg.environment.os = Os::Android;
+    cfg.environment.idiom = Idiom::Phone;
+    let mut app = Headless::start(cfg).map_err(|e| e.to_string())?;
+    app.wait_for("Slide")?;
+
+    let hug = app
+        .screen()
+        .layout("id:hug-group")?
+        .expect("hug-group bounds")
+        .bounds;
+    assert!(
+        hug.size.width.0 < 150.0,
+        "reader_segmented_group stretched to {} inside 380px column",
+        hug.size.width.0
+    );
+
+    let fill = app
+        .screen()
+        .layout("id:fill-group")?
+        .expect("fill-group bounds")
+        .bounds;
+    assert!(
+        (fill.size.width.0 - 380.0).abs() <= 2.0,
+        "reader_segmented_group_full should fill 380px, got {}",
+        fill.size.width.0
+    );
+    let mut centers = Vec::new();
+    for label in ["Slide", "Cover", "Fade", "Scroll"] {
+        let b = app.screen().layout(label)?.expect("segment bounds").bounds;
+        centers.push(b.origin.x.0 + b.size.width.0 * 0.5);
+    }
+    let steps: Vec<f32> = centers.windows(2).map(|w| w[1] - w[0]).collect();
+    for step in &steps {
+        assert!(
+            (*step - 94.0).abs() <= 4.0,
+            "reader_segmented_item_fill centers should be evenly spaced across 380px (~94px apart), got centers={centers:?}, steps={steps:?}"
+        );
+    }
     Ok(())
 }
