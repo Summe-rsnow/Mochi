@@ -472,6 +472,7 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
                                         .flex_row()
                                         .items_center()
                                         .justify_between()
+                                        .gap_2()
                                         .child(
                                             text(move || tr("ReaderOrientation"))
                                                 .text_xs()
@@ -486,6 +487,7 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
                                         .flex_row()
                                         .items_center()
                                         .justify_between()
+                                        .gap_2()
                                         .child(
                                             text(move || tr("NovelConvertSc"))
                                                 .text_xs()
@@ -504,6 +506,7 @@ fn novel_settings_popover(host: NovelReaderHost) -> impl IntoElement {
                                         .flex_row()
                                         .items_center()
                                         .justify_between()
+                                        .gap_2()
                                         .child(
                                             text(move || tr("ReaderStatusBar"))
                                                 .text_xs()

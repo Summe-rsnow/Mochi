@@ -209,7 +209,7 @@ where
     )
 }
 
-/// Standard icon button (32×32 desktop, 44×44 mobile) with tooltip for reader HUD toolbars.
+/// Standard icon button (32×32 desktop, 48×48 mobile) with tooltip for reader HUD toolbars.
 pub fn reader_icon_button<M, L, T>(
     markup: &'static str,
     a11y_label: impl nsh_core::element::IntoProp<Option<SharedString>, M>,
@@ -333,11 +333,12 @@ pub fn reader_top_bar(
                     when(move || chapter_count() > 1, move || chapter_picker()).otherwise(
                         move || {
                             let name_fn = Rc::clone(&current_chapter_name);
-                            view().px_2().child(
+                            view().flex_shrink(1.0).min_w(px(0.0)).px_2().child(
                                 text(move || name_fn())
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
                                     .number_of_lines(1)
+                                    .truncate()
                                     .text_color(move || reader_color("reader-overlay-foreground")),
                             )
                         },

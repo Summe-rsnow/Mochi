@@ -133,11 +133,15 @@ fn char_em_width(ch: char) -> f32 {
 }
 
 fn measure_lines(text: &str, em_per_line: f32) -> usize {
+    measure_lines_with_indent(text, em_per_line, 0.0)
+}
+
+fn measure_lines_with_indent(text: &str, em_per_line: f32, first_line_indent_em: f32) -> usize {
     if text.is_empty() {
         return 1;
     }
     let mut lines = 1usize;
-    let mut cur = 0.0_f32;
+    let mut cur = first_line_indent_em;
     for ch in text.chars() {
         let w = char_em_width(ch);
         if cur + w > em_per_line && cur > 0.0 {
@@ -353,12 +357,7 @@ pub fn paginate_blocks_with_reserve(
 
                 while !remaining.is_empty() {
                     let indent = if is_first_chunk { 2.0 } else { 0.0 };
-                    let effective = if is_first_chunk {
-                        format!("\u{3000}\u{3000}{remaining}")
-                    } else {
-                        remaining.to_owned()
-                    };
-                    let lines_needed = measure_lines(&effective, em_per_line);
+                    let lines_needed = measure_lines_with_indent(remaining, em_per_line, indent);
                     let chunk_h = lines_needed as f32 * line_height + safe_para_spacing;
 
                     if current_height + chunk_h <= usable_height {
@@ -366,7 +365,11 @@ pub fn paginate_blocks_with_reserve(
                             current_start_offset = offset_cursor;
                         }
                         current_blocks.push(NovelBlock::Paragraph {
-                            text: effective,
+                            text: if is_first_chunk {
+                                format!("\u{3000}\u{3000}{remaining}")
+                            } else {
+                                remaining.to_owned()
+                            },
                             char_offset: offset_cursor,
                         });
                         current_height += chunk_h;
@@ -429,15 +432,9 @@ pub fn find_page_for_offset(pages: &[NovelPageSlice], char_offset: usize) -> usi
     if pages.is_empty() {
         return 0;
     }
-    let mut best = 0usize;
-    for (i, p) in pages.iter().enumerate() {
-        if p.start_char_offset <= char_offset {
-            best = i;
-        } else {
-            break;
-        }
-    }
-    best
+    pages
+        .partition_point(|p| p.start_char_offset <= char_offset)
+        .saturating_sub(1)
 }
 
 /// Aligns a page index to the start of its spread in Double-column mode.

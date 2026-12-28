@@ -312,11 +312,17 @@ pub fn ext_from_bytes(data: &[u8]) -> &'static str {
     }
 }
 
-/// Encodes raw image bytes into a `data:<mime>;base64,...` URI.
+/// Encodes raw image bytes into a `data:<mime>;base64,...` URI in a single allocation.
 pub fn to_data_url(data: &[u8]) -> String {
     let mime = mime_from_bytes(data);
-    let b64 = base64::engine::general_purpose::STANDARD.encode(data);
-    format!("data:{mime};base64,{b64}")
+    let prefix_len = "data:".len() + mime.len() + ";base64,".len();
+    let encoded_len = base64::encoded_len(data.len(), true).unwrap_or(0);
+    let mut out = String::with_capacity(prefix_len + encoded_len);
+    out.push_str("data:");
+    out.push_str(mime);
+    out.push_str(";base64,");
+    base64::engine::general_purpose::STANDARD.encode_string(data, &mut out);
+    out
 }
 
 /// Clamps parsed image dimensions to safe finite layout bounds.
@@ -390,9 +396,15 @@ pub async fn save_page_bytes_dialog(
 ) -> Result<SavePageOutcome, SavePageError> {
     let ext = ext_from_bytes(bytes);
     let filename = suggested_page_filename(series_name, chapter_name, page_idx, bytes);
+    let mut exts = vec![ext];
+    for fallback in ["jpg", "png", "webp"] {
+        if fallback != ext {
+            exts.push(fallback);
+        }
+    }
     let dialog = file_dialog()
         .file_name(&filename)
-        .filter(FileFilter::new("Image", [ext, "jpg", "png", "webp"]));
+        .filter(FileFilter::new("Image", exts));
     match dialog.save_file().await {
         Ok(Some(dest)) => {
             let data = bytes.to_vec();
@@ -497,9 +509,7 @@ impl BoundedImageCache {
     }
 }
 
-/// Validates an on-disk image file against [`MAX_IMAGE_SIZE`] and returns an [`ImageSrc`]
-/// populated with parsed natural pixel dimensions (`FALLBACK_PAGE_SIZE` on unrecognized headers).
-pub fn load_local_file_image_src(path: &Path) -> Result<ImageSrc, String> {
+fn validated_local_file(path: &Path) -> Result<PathBuf, String> {
     let canonical = path
         .canonicalize()
         .map_err(|_| format!("Invalid image path: {}", path.display()))?;
@@ -515,27 +525,20 @@ pub fn load_local_file_image_src(path: &Path) -> Result<ImageSrc, String> {
             MAX_IMAGE_SIZE / (1024 * 1024)
         ));
     }
+    Ok(canonical)
+}
+
+/// Validates an on-disk image file against [`MAX_IMAGE_SIZE`] and returns an [`ImageSrc`]
+/// populated with parsed natural pixel dimensions (`FALLBACK_PAGE_SIZE` on unrecognized headers).
+pub fn load_local_file_image_src(path: &Path) -> Result<ImageSrc, String> {
+    let canonical = validated_local_file(path)?;
     let (width, height) = dimensions_from_file(&canonical);
     Ok(ImageSrc::from(clean_canonical_path(&canonical)).size(size(px(width), px(height))))
 }
 
 /// Validates an on-disk image file against [`MAX_IMAGE_SIZE`] and reads its raw bytes.
 pub fn read_local_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
-    let canonical = path
-        .canonicalize()
-        .map_err(|_| format!("Invalid image path: {}", path.display()))?;
-    let meta = std::fs::metadata(&canonical)
-        .map_err(|_| format!("Image not found: {}", path.display()))?;
-    if !meta.is_file() {
-        return Err(format!("Image path is not a file: {}", path.display()));
-    }
-    if meta.len() > MAX_IMAGE_SIZE {
-        return Err(format!(
-            "Image too large ({} MB, max {} MB)",
-            meta.len() / (1024 * 1024),
-            MAX_IMAGE_SIZE / (1024 * 1024)
-        ));
-    }
+    let canonical = validated_local_file(path)?;
     std::fs::read(&canonical).map_err(|e| format!("Failed to read image: {e}"))
 }
 

@@ -1,4 +1,4 @@
-//! Shared NSH 0.9.0 comic & novel reader engine and immersive reader UI.
+//! Shared NSH 0.11.1 comic & novel reader engine and immersive reader UI.
 //!
 //! `mochi` sits between [`bento`] (universal desktop UI & shell) and reader
 //! applications (`Mango` for local libraries, `Matcha` for online sources).
