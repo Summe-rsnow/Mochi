@@ -9,7 +9,7 @@ use nsh_base::theme;
 use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
 
-use super::{reader_color, reader_svg_icon};
+use super::{reader_color, reader_dark, reader_svg_icon};
 
 const BOLT_ICON: &str = icons::BOLT_FILLED;
 
@@ -184,7 +184,9 @@ pub fn reader_status_bar(
                                                                         reader_color("success")
                                                                     }
                                                                     Some(b) if b.percent <= 15 => {
-                                                                        theme().destructive
+                                                                        reader_dark(
+                                                                            theme().destructive,
+                                                                        )
                                                                     }
                                                                     _ => tc_f(),
                                                                 }

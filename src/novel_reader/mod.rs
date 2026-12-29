@@ -141,9 +141,12 @@ pub fn novel_reader_screen_with_hooks(
     if let Some(on_ch) = hooks.on_chapter_change.clone() {
         let h_ch_hook = host.clone();
         let on_ch_clean = Rc::clone(&on_ch);
+        let last_ch = Cell::new(untracked(|| (h_ch_hook.chapter_index)()));
         effect(move || {
             let idx = (h_ch_hook.chapter_index)();
-            on_ch(idx);
+            if last_ch.replace(idx) != idx {
+                on_ch(idx);
+            }
         });
         let h_ch_drop = host.clone();
         cleanup(move || on_ch_clean(untracked(|| (h_ch_drop.chapter_index)())));
@@ -293,8 +296,17 @@ pub fn novel_reader_screen_with_hooks(
         }
     });
 
+    let h_reset_ch = host.clone();
+    effect(move || {
+        let _ = (h_reset_ch.chapter_index)();
+        scroll_viewport_h.replace(0.0);
+        scroll_content_h.replace(0.0);
+    });
+
     let trigger_flip = {
         let h_flip = host.clone();
+        let scroll_ref_flip = scroll_ref;
+        let suppress_flip = Rc::clone(&suppress_scroll_until);
         move |dir: i32| {
             let list = pages.get_untracked();
             if list.is_empty() {
@@ -336,6 +348,16 @@ pub fn novel_reader_screen_with_hooks(
             }
 
             let mode = (h_flip.settings)().page_mode;
+            if mode == NovelPageMode::Scroll {
+                let max_scroll = (scroll_content_h.get() - scroll_viewport_h.get()).max(0.0);
+                if max_scroll > 1.0 && list.len() > 1 {
+                    let ratio = (next as f32 / (list.len() - 1) as f32).clamp(0.0, 1.0);
+                    let reduced = is_reduced_motion();
+                    let suppress_ms = if reduced { 80 } else { 300 };
+                    suppress_flip.set(Some(Instant::now() + Duration::from_millis(suppress_ms)));
+                    scroll_ref_flip.scroll_to(point(px(0.0), px(ratio * max_scroll)), !reduced);
+                }
+            }
             let instant = mode == NovelPageMode::Scroll || is_reduced_motion();
             let (vw, _) = viewport_size.get_untracked();
             let dist = vw.max(360.0);
@@ -477,7 +499,12 @@ pub fn novel_reader_screen_with_hooks(
                 when: When::Auto,
                 ..Default::default()
             },
-            move |_| toggle_window_fullscreen(&win_fs),
+            move |_| {
+                if lightbox_src.get_untracked().is_some() {
+                    return;
+                }
+                toggle_window_fullscreen(&win_fs);
+            },
         );
         let flip_p = flip_prev_key.clone();
         on_key_with(
@@ -486,7 +513,12 @@ pub fn novel_reader_screen_with_hooks(
                 when: When::Auto,
                 ..Default::default()
             },
-            move |_| flip_p(-1),
+            move |_| {
+                if lightbox_src.get_untracked().is_some() {
+                    return;
+                }
+                flip_p(-1);
+            },
         );
         let flip_p2 = flip_prev_key.clone();
         on_key_with(
@@ -495,7 +527,12 @@ pub fn novel_reader_screen_with_hooks(
                 when: When::Auto,
                 ..Default::default()
             },
-            move |_| flip_p2(-1),
+            move |_| {
+                if lightbox_src.get_untracked().is_some() {
+                    return;
+                }
+                flip_p2(-1);
+            },
         );
         let flip_n = flip_next_key.clone();
         on_key_with(
@@ -504,7 +541,12 @@ pub fn novel_reader_screen_with_hooks(
                 when: When::Auto,
                 ..Default::default()
             },
-            move |_| flip_n(1),
+            move |_| {
+                if lightbox_src.get_untracked().is_some() {
+                    return;
+                }
+                flip_n(1);
+            },
         );
         let flip_n2 = flip_next_key.clone();
         on_key_with(
@@ -513,7 +555,12 @@ pub fn novel_reader_screen_with_hooks(
                 when: When::Auto,
                 ..Default::default()
             },
-            move |_| flip_n2(1),
+            move |_| {
+                if lightbox_src.get_untracked().is_some() {
+                    return;
+                }
+                flip_n2(1);
+            },
         );
         let flip_n3 = flip_next_key.clone();
         on_key_with(
@@ -522,7 +569,12 @@ pub fn novel_reader_screen_with_hooks(
                 when: When::Auto,
                 ..Default::default()
             },
-            move |_| flip_n3(1),
+            move |_| {
+                if lightbox_src.get_untracked().is_some() {
+                    return;
+                }
+                flip_n3(1);
+            },
         );
     });
 
@@ -629,10 +681,17 @@ pub fn novel_reader_screen_with_hooks(
                     move || (h_err_check.error)().is_some(),
                     move || {
                         let he = h_err_text.clone();
+                        let he_col = h_err_text.clone();
                         view().flex_1().items_center().justify_center().p_6().child(
                             text(move || (he.error)().unwrap_or_default())
                                 .text_sm()
-                                .text_color(move || theme().destructive),
+                                .text_color(move || {
+                                    if (he_col.settings)().theme.is_dark() {
+                                        AdaptiveColor::from(theme().destructive.dark)
+                                    } else {
+                                        AdaptiveColor::from(theme().destructive.light)
+                                    }
+                                }),
                         )
                     },
                 )
@@ -652,18 +711,33 @@ pub fn novel_reader_screen_with_hooks(
                     let pending_restore_surface = Rc::clone(&pending_body);
                     let suppress_surface = Rc::clone(&suppress_body);
                     when(is_scroll_mode, move || {
-                        novel_scroll_surface(
-                            h_scroll.clone(),
-                            effective_blocks,
-                            pages,
-                            page_idx,
-                            lightbox_src,
-                            scroll_ref_surface,
-                            scroll_viewport_h,
-                            scroll_content_h,
-                            Rc::clone(&pending_restore_surface),
-                            Rc::clone(&suppress_surface),
-                        )
+                        let h_ch_key = h_scroll.clone();
+                        let h_scroll_inner = h_scroll.clone();
+                        let pending_inner = Rc::clone(&pending_restore_surface);
+                        let suppress_inner = Rc::clone(&suppress_surface);
+                        // Key novel_scroll_surface per chapter so NSH mounts a fresh List
+                        // instead of carrying over the previous chapter's scroll offset.
+                        dynamic(move || {
+                            let ch_idx = (h_ch_key.chapter_index)();
+                            view()
+                                .key(format!("novel-scroll-ch-{ch_idx}"))
+                                .flex_1()
+                                .w_full()
+                                .h_full()
+                                .child(novel_scroll_surface(
+                                    h_scroll_inner.clone(),
+                                    effective_blocks,
+                                    pages,
+                                    page_idx,
+                                    lightbox_src,
+                                    scroll_ref_surface,
+                                    scroll_viewport_h,
+                                    scroll_content_h,
+                                    Rc::clone(&pending_inner),
+                                    Rc::clone(&suppress_inner),
+                                ))
+                                .into_element()
+                        })
                     })
                     .otherwise(move || {
                         novel_paginated_surface(

@@ -11,13 +11,14 @@ use bento::shell::{
     bind_aux_navigation, is_window_fullscreen, set_window_fullscreen, toggle_window_fullscreen,
 };
 use bento::ui::icons;
+use nsh_base::theme;
 use nsh_core::element::ImageSrc;
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::keymap::When;
 use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
 
-use crate::hud::{reader_color, reader_status_bar, reader_svg_icon};
+use crate::hud::{reader_color, reader_dark, reader_status_bar, reader_svg_icon};
 use crate::i18n::tr;
 use crate::models::{
     FitMode, PageLayout, ReaderChapterInfo, ReaderImageHooks, ReadingMode, reader_orientation_lock,
@@ -37,6 +38,7 @@ use scroll::scroll_reader_view;
 pub struct MangaReaderHost {
     pub is_active: Rc<dyn Fn() -> bool>,
     pub loading: Rc<dyn Fn() -> bool>,
+    pub error: Option<Rc<dyn Fn() -> Option<String>>>,
     pub images: Rc<dyn Fn() -> Vec<String>>,
     pub image_src: Rc<dyn Fn(usize) -> Option<ImageSrc>>,
     pub request_image: Rc<dyn Fn(&str)>,
@@ -177,9 +179,12 @@ pub fn manga_reader_screen_with_hooks(
     if let Some(on_ch) = hooks.on_chapter_change.clone() {
         let h_ch_hook = host.clone();
         let on_ch_clean = Rc::clone(&on_ch);
+        let last_ch = Cell::new(untracked(|| (h_ch_hook.chapter_index)()));
         effect(move || {
             let idx = (h_ch_hook.chapter_index)();
-            on_ch(idx);
+            if last_ch.replace(idx) != idx {
+                on_ch(idx);
+            }
         });
         let h_ch_drop = host.clone();
         cleanup(move || on_ch_clean(untracked(|| (h_ch_drop.chapter_index)())));
@@ -613,6 +618,9 @@ pub fn manga_reader_screen_with_hooks(
                         },
                     )
                     .otherwise(move || {
+                        let h_err_chk = h_body.clone();
+                        let h_err_body = h_body.clone();
+                        let h_err_hud = h_body.clone();
                         let h_empty_hud = h_body.clone();
                         let h_mode = h_body.clone();
                         let list_ref = list_for_scroll;
@@ -621,79 +629,122 @@ pub fn manga_reader_screen_with_hooks(
                         let pull_outer = pull_scroll;
                         let prio_outer = prioritize_visible.clone();
                         when(
-                            move || image_count_memo.get() == 0,
+                            move || h_err_chk.error.as_ref().is_some_and(|f| f().is_some()),
                             move || {
-                                let hh = h_empty_hud.clone();
+                                let hh = h_err_hud.clone();
+                                let he = h_err_body.clone();
                                 view()
+                                    .test_id("reader-manga-error")
                                     .flex_1()
                                     .items_center()
                                     .justify_center()
+                                    .p_6()
                                     .gap_3()
                                     .on_press(move || (hh.toggle_hud)())
-                                    .child(reader_svg_icon(icons::IMAGE, 32.0, move || {
-                                        reader_color("reader-overlay-muted")
+                                    .child(reader_svg_icon(icons::ALERT_CIRCLE, 32.0, move || {
+                                        reader_dark(theme().destructive)
                                     }))
-                                    .child(text(move || tr("ReaderNoImages")).text_sm().text_color(
-                                        move || reader_color("reader-overlay-foreground"),
-                                    ))
+                                    .child(
+                                        text(move || {
+                                            he.error.as_ref().and_then(|f| f()).unwrap_or_default()
+                                        })
+                                        .text_sm()
+                                        .text_center()
+                                        .text_color(move || reader_dark(theme().destructive)),
+                                    )
                             },
                         )
                         .otherwise(move || {
-                            let h_sc = h_mode.clone();
-                            let h_pf = h_mode.clone();
-                            let h_is_sc = h_mode.clone();
+                            let h_empty_hud = h_empty_hud.clone();
+                            let h_mode = h_mode.clone();
                             let list_ref = list_ref;
-                            let at_top_sc = Rc::clone(&at_top_outer);
-                            let at_bot_sc = Rc::clone(&at_bot_outer);
-                            let pull_sc = pull_outer;
-                            let prio_sc = prio_outer.clone();
+                            let at_top_outer = Rc::clone(&at_top_outer);
+                            let at_bot_outer = Rc::clone(&at_bot_outer);
+                            let pull_outer = pull_outer;
+                            let prio_outer = prio_outer.clone();
                             when(
-                                move || h_is_sc.is_scroll(),
+                                move || image_count_memo.get() == 0,
                                 move || {
-                                    let h_ch_key = h_sc.clone();
-                                    let h_sc_inner = h_sc.clone();
-                                    let list_inner = list_ref;
-                                    let at_top_inner = Rc::clone(&at_top_sc);
-                                    let at_bot_inner = Rc::clone(&at_bot_sc);
-                                    let pull_inner = pull_sc;
-                                    let prio_inner = prio_sc.clone();
-                                    // Key scroll_reader_view per chapter so NSH mounts a fresh List
-                                    // instead of reconciling in place with the previous chapter's scroll offset.
-                                    dynamic(move || {
-                                        let ch_idx = (h_ch_key.chapter_index)();
-                                        view()
-                                            .key(format!("manga-scroll-ch-{ch_idx}"))
-                                            .flex_1()
-                                            .w_full()
-                                            .h_full()
-                                            .child(scroll_reader_view(
-                                                h_sc_inner.clone(),
-                                                images_memo,
-                                                image_count_memo,
-                                                viewport,
-                                                zoom,
-                                                list_inner,
-                                                scroll_offset_y,
-                                                Rc::clone(&at_top_inner),
-                                                Rc::clone(&at_bot_inner),
-                                                pull_inner,
-                                                wheel_prev_ready,
-                                                wheel_overscroll_ready,
-                                                prefetch_paused,
-                                                prio_inner.clone(),
-                                            ))
-                                            .into_element()
-                                    })
+                                    let hh = h_empty_hud.clone();
+                                    view()
+                                        .flex_1()
+                                        .items_center()
+                                        .justify_center()
+                                        .gap_3()
+                                        .on_press(move || (hh.toggle_hud)())
+                                        .child(reader_svg_icon(icons::IMAGE, 32.0, move || {
+                                            reader_color("reader-overlay-muted")
+                                        }))
+                                        .child(
+                                            text(move || tr("ReaderNoImages"))
+                                                .text_sm()
+                                                .text_color(move || {
+                                                    reader_color("reader-overlay-foreground")
+                                                }),
+                                        )
                                 },
                             )
                             .otherwise(move || {
-                                pageflip_reader_view(
-                                    h_pf.clone(),
-                                    image_count_memo,
-                                    viewport,
-                                    zoom,
-                                    pan,
+                                let h_sc = h_mode.clone();
+                                let h_pf = h_mode.clone();
+                                let h_is_sc = h_mode.clone();
+                                let list_ref = list_ref;
+                                let at_top_sc = Rc::clone(&at_top_outer);
+                                let at_bot_sc = Rc::clone(&at_bot_outer);
+                                let pull_sc = pull_outer;
+                                let prio_sc = prio_outer.clone();
+                                let prio_pf = prio_outer.clone();
+                                when(
+                                    move || h_is_sc.is_scroll(),
+                                    move || {
+                                        let h_ch_key = h_sc.clone();
+                                        let h_sc_inner = h_sc.clone();
+                                        let list_inner = list_ref;
+                                        let at_top_inner = Rc::clone(&at_top_sc);
+                                        let at_bot_inner = Rc::clone(&at_bot_sc);
+                                        let pull_inner = pull_sc;
+                                        let prio_inner = prio_sc.clone();
+                                        // Key scroll_reader_view per chapter so NSH mounts a fresh List
+                                        // instead of reconciling in place with the previous chapter's scroll offset.
+                                        dynamic(move || {
+                                            let ch_idx = (h_ch_key.chapter_index)();
+                                            view()
+                                                .key(format!("manga-scroll-ch-{ch_idx}"))
+                                                .flex_1()
+                                                .w_full()
+                                                .h_full()
+                                                .child(scroll_reader_view(
+                                                    h_sc_inner.clone(),
+                                                    images_memo,
+                                                    image_count_memo,
+                                                    viewport,
+                                                    zoom,
+                                                    list_inner,
+                                                    scroll_offset_y,
+                                                    Rc::clone(&at_top_inner),
+                                                    Rc::clone(&at_bot_inner),
+                                                    pull_inner,
+                                                    wheel_prev_ready,
+                                                    wheel_overscroll_ready,
+                                                    prefetch_paused,
+                                                    prio_inner.clone(),
+                                                ))
+                                                .into_element()
+                                        })
+                                    },
                                 )
+                                .otherwise(move || {
+                                    pageflip_reader_view(
+                                        h_pf.clone(),
+                                        images_memo,
+                                        image_count_memo,
+                                        viewport,
+                                        zoom,
+                                        pan,
+                                        prefetch_paused,
+                                        prio_pf.clone(),
+                                    )
+                                })
                             })
                         })
                     }),

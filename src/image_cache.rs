@@ -171,8 +171,8 @@ impl ImageLruCache {
             self.total_bytes = self.total_bytes.saturating_sub(old.image.data_url.len());
             self.total_decoded_bytes = self.total_decoded_bytes.saturating_sub(old.decoded_bytes);
         }
-        self.total_bytes += new_len;
-        self.total_decoded_bytes += new_decoded;
+        self.total_bytes = self.total_bytes.saturating_add(new_len);
+        self.total_decoded_bytes = self.total_decoded_bytes.saturating_add(new_decoded);
         self.order.push_back((key, stamp));
         self.evict();
         self.maybe_compact();
@@ -536,10 +536,40 @@ pub fn load_local_file_image_src(path: &Path) -> Result<ImageSrc, String> {
     Ok(ImageSrc::from(clean_canonical_path(&canonical)).size(size(px(width), px(height))))
 }
 
-/// Validates an on-disk image file against [`MAX_IMAGE_SIZE`] and reads its raw bytes.
+/// Validates an on-disk image file against [`MAX_IMAGE_SIZE`] and reads its raw bytes
+/// from the same open file handle via a bounded reader to avoid size-check TOCTOU races.
 pub fn read_local_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
-    let canonical = validated_local_file(path)?;
-    std::fs::read(&canonical).map_err(|e| format!("Failed to read image: {e}"))
+    use std::io::Read;
+
+    let canonical = path
+        .canonicalize()
+        .map_err(|_| format!("Invalid image path: {}", path.display()))?;
+    let file = std::fs::File::open(&canonical)
+        .map_err(|_| format!("Image not found: {}", path.display()))?;
+    let meta = file
+        .metadata()
+        .map_err(|_| format!("Image not found: {}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("Image path is not a file: {}", path.display()));
+    }
+    if meta.len() > MAX_IMAGE_SIZE {
+        return Err(format!(
+            "Image too large ({} MB, max {} MB)",
+            meta.len() / (1024 * 1024),
+            MAX_IMAGE_SIZE / (1024 * 1024)
+        ));
+    }
+    let mut bytes = Vec::with_capacity(meta.len().min(MAX_IMAGE_SIZE) as usize);
+    file.take(MAX_IMAGE_SIZE.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Failed to read image: {e}"))?;
+    if bytes.len() as u64 > MAX_IMAGE_SIZE {
+        return Err(format!(
+            "Image too large (max {} MB)",
+            MAX_IMAGE_SIZE / (1024 * 1024)
+        ));
+    }
+    Ok(bytes)
 }
 
 /// Strips Windows extended-length `\\?\` drive prefixes for NSH file image paths.

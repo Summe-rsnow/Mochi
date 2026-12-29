@@ -76,8 +76,8 @@ fn reader_segmented_item_inner(
     let a2 = active.clone();
     let a3 = active.clone();
     let a4 = active;
-    let item_h = if fill && is_mobile_platform() {
-        34.0
+    let item_h = if is_mobile_platform() {
+        48.0
     } else if fill {
         26.0
     } else {

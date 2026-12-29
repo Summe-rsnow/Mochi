@@ -12,7 +12,7 @@ use nsh_core::prelude::*;
 
 use crate::hud::{reader_color, reader_svg_icon};
 use crate::i18n::tr;
-use crate::models::FitMode;
+use crate::models::{FitMode, PrioritizeVisibleCallback};
 
 use super::MangaReaderHost;
 
@@ -138,13 +138,52 @@ fn spread_slot_view(
         ))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn pageflip_reader_view(
     host: MangaReaderHost,
+    images_memo: Memo<Vec<String>>,
     image_count: Memo<usize>,
     viewport: Signal<(f32, f32)>,
     zoom: Signal<f32>,
     pan: Signal<(f32, f32)>,
+    prefetch_paused: Memo<bool>,
+    prioritize_visible: Option<PrioritizeVisibleCallback>,
 ) -> impl IntoElement {
+    let h_pf_req = host.clone();
+    effect(move || {
+        let _ = (h_pf_req.chapter_index)();
+        let cur = (h_pf_req.page)();
+        let is_double = h_pf_req.is_double();
+        let paused = prefetch_paused.get();
+        images_memo.with(|imgs| {
+            if imgs.is_empty() {
+                return;
+            }
+            let first = cur.min(imgs.len() - 1);
+            let last = if is_double {
+                (first + 1).min(imgs.len() - 1)
+            } else {
+                first
+            };
+            if let Some(prio) = &prioritize_visible {
+                let visible: Vec<usize> = (first..=last).collect();
+                prio(&visible);
+            }
+            for path in imgs.iter().take(last + 1).skip(first) {
+                (h_pf_req.request_image)(path);
+            }
+            if !paused {
+                let next_end = (last + 2).min(imgs.len() - 1);
+                for path in imgs.iter().take(next_end + 1).skip(last + 1) {
+                    (h_pf_req.request_image)(path);
+                }
+                if first > 0 {
+                    (h_pf_req.request_image)(&imgs[first - 1]);
+                }
+            }
+        });
+    });
+
     let drag_last: Rc<Cell<Option<(f32, f32)>>> = Rc::new(Cell::new(None));
     let swipe_start: Rc<Cell<Option<(f32, f32)>>> = Rc::new(Cell::new(None));
     let swipe_last: Rc<Cell<Option<(f32, f32)>>> = Rc::new(Cell::new(None));

@@ -137,6 +137,7 @@ impl Component for MangaHarness {
             let host = MangaReaderHost {
                 is_active: Rc::new(|| true),
                 loading: Rc::new(|| false),
+                error: None,
                 images: Rc::new(move || images_sig.get()),
                 image_src: Rc::new(|_| Some(ImageSrc::from("data:image/png;base64,iVBORw0KGgo="))),
                 request_image: Rc::new(|_| {}),
@@ -535,14 +536,20 @@ fn novel_reader_headless_flow_covers_prev_chapter_at_end_conversion_and_chapters
     assert_eq!(*ev_check.0.prev_chapter_at_end.lock().unwrap(), 1);
     assert_eq!(*ev_check.0.prev_chapter.lock().unwrap(), 0);
 
-    // Open typography settings (default Typography tab), switch to More tab, and enable Trad -> Simp conversion.
+    // Open typography settings (default Typography tab), confirm desktop popover stays open (no double-toggle), switch to More tab, and enable Trad -> Simp conversion.
     app.press("label:Reader Settings")?;
+    app.wait_for("id:novel-quick-settings-popup")?;
     app.wait_for("Typography")?;
     app.wait_for("Theme")?;
     app.press("More")?;
     app.wait_for("Trad → Simp")?;
     app.press("label:Trad → Simp")?;
     app.wait_for("异世界转生")?;
+    app.press("label:Reader Settings")?;
+    app.wait_for_gone(
+        "id:novel-quick-settings-popup",
+        std::time::Duration::from_secs(2),
+    )?;
 
     // Open chapter picker and jump to Chapter 2 ("第二章").
     app.press("label:Chapters")?;
@@ -635,6 +642,7 @@ impl Component for MangaHooksHarness {
             let host = MangaReaderHost {
                 is_active: Rc::new(|| true),
                 loading: Rc::new(|| false),
+                error: None,
                 images: Rc::new(move || images_sig.get()),
                 image_src: Rc::new(|_| Some(ImageSrc::from("data:image/png;base64,iVBORw0KGgo="))),
                 request_image: Rc::new(move |path| {
@@ -925,7 +933,10 @@ fn manga_scroll_chapter_switch_cancels_requests_and_background_pauses_prefetch()
     let mut app = Headless::start(desktop_config(root)).map_err(|e| e.to_string())?;
 
     app.wait_for("id:reader-hud-top")?;
-    assert!(ev_chk.0.chapters.lock().unwrap().contains(&1));
+    assert!(
+        !ev_chk.0.chapters.lock().unwrap().contains(&1),
+        "on_chapter_change must not fire redundantly on initial mount"
+    );
     assert!(
         !ev_chk.0.requests.lock().unwrap().is_empty(),
         "expected initial visible page requests in Scroll mode"
@@ -1109,5 +1120,71 @@ fn reader_segmented_groups_hug_or_equal_fill_correctly() -> Result<(), String> {
             "reader_segmented_item_fill centers should be evenly spaced across 380px (~94px apart), got centers={centers:?}, steps={steps:?}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn manga_reader_renders_error_message_when_host_reports_error() -> Result<(), String> {
+    struct MangaErrorHarness;
+    impl Component for MangaErrorHarness {
+        type Props = ();
+        type Event = NoEvent;
+
+        fn view(_: Self::Props, _: Scope<Self::Event>) -> impl IntoElement {
+            bento::set_bento_locale(bento::BentoLocale::EnUs);
+            desktop_window("MochiErrorTest", 640.0, 480.0, 48.0, || {
+                let win = current_window();
+                let hud = signal(true);
+                let host = MangaReaderHost {
+                    is_active: Rc::new(|| true),
+                    loading: Rc::new(|| false),
+                    error: Some(Rc::new(|| Some("Failed to load chapter".to_owned()))),
+                    images: Rc::new(Vec::new),
+                    image_src: Rc::new(|_| None),
+                    request_image: Rc::new(|_| {}),
+                    page: Rc::new(|| 0),
+                    set_page: Rc::new(|_| {}),
+                    prev_page: Rc::new(|| {}),
+                    next_page: Rc::new(|| {}),
+                    mode: Rc::new(|| ReadingMode::Scroll),
+                    set_mode: Rc::new(|_| {}),
+                    layout: Rc::new(|| PageLayout::Single),
+                    set_layout: Rc::new(|_| {}),
+                    fit_mode: Rc::new(|| FitMode::Width),
+                    set_fit_mode: Rc::new(|_| {}),
+                    rtl: Rc::new(|| false),
+                    set_rtl: Rc::new(|_| {}),
+                    chapters: Rc::new(Vec::new),
+                    chapter_index: Rc::new(|| 0),
+                    current_chapter_name: Rc::new(|| "Ch 1".to_owned()),
+                    has_prev_chapter: Rc::new(|| false),
+                    has_next_chapter: Rc::new(|| false),
+                    prev_chapter: Rc::new(|| {}),
+                    prev_chapter_at_end: None,
+                    next_chapter: Rc::new(|| {}),
+                    go_to_chapter: Rc::new(|_| {}),
+                    hud_visible: Rc::new(move || hud.get()),
+                    toggle_hud: Rc::new(move || hud.update(|v| *v = !*v)),
+                    chapter_picker_open: Rc::new(|| false),
+                    set_chapter_picker_open: Rc::new(|_| {}),
+                    quick_settings_open: Rc::new(|| false),
+                    set_quick_settings_open: Rc::new(|_| {}),
+                    close_popovers: Rc::new(|| false),
+                    go_back: Rc::new(|| {}),
+                    show_status_bar: Rc::new(|| false),
+                    set_show_status_bar: Rc::new(|_| {}),
+                    scroll_gap: Rc::new(|| false),
+                    set_scroll_gap: Rc::new(|_| {}),
+                    save_image: None,
+                };
+                manga_reader_screen(win, host)
+            })
+        }
+    }
+
+    let mut app = Headless::start(desktop_config(Root::of::<MangaErrorHarness>()))
+        .map_err(|e| e.to_string())?;
+    app.wait_for("id:reader-manga-error")?;
+    app.wait_for("Failed to load chapter")?;
     Ok(())
 }

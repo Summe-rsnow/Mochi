@@ -12,7 +12,7 @@ use nsh_core::prelude::*;
 
 use crate::i18n::tr;
 
-use super::{reader_color, reader_focus_ring, reader_hint_tooltip, reader_svg_icon};
+use super::{reader_color, reader_dark, reader_focus_ring, reader_hint_tooltip, reader_svg_icon};
 
 /// Applies or restores frameless window chrome while inside a reader screen,
 /// preserving normal-mode window bounds across frame transitions.
@@ -98,7 +98,7 @@ where
         .focus_visible(reader_focus_ring)
         .hover(move |s| {
             if destructive_hover {
-                s.bg(move || theme().destructive)
+                s.bg(move || reader_dark(theme().destructive))
             } else {
                 s.bg(move || reader_color("reader-overlay-border"))
             }
