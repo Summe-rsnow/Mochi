@@ -15,6 +15,10 @@ use nsh_core::prelude::*;
 use crate::hud::{reader_focus_ring, reader_svg_icon};
 use crate::i18n::tr;
 use crate::novel::{NovelBlock, NovelColumns, NovelPageMode, NovelPageSlice};
+use crate::reader_gestures::{
+    TOUCH_SWIPE_DEBOUNCE, damped_edge_drag, evaluate_mouse_swipe, evaluate_touch_swipe,
+    should_claim_horizontal_touch,
+};
 
 use super::{NovelReaderHost, SpreadSnapshot, reader_safe_insets};
 
@@ -257,9 +261,10 @@ pub(super) fn novel_paginated_surface(
             TouchClaim::on_move()
                 .capture()
                 .ask(move |req: &ClaimRequest| {
-                    let dx = req.event.gesture.delta.x.0.abs();
-                    let dy = req.event.gesture.delta.y.0.abs();
-                    if dx > 10.0 && dx > dy * 1.1 {
+                    if should_claim_horizontal_touch(
+                        req.event.gesture.delta.x.0,
+                        req.event.gesture.delta.y.0,
+                    ) {
                         req.claim();
                     }
                 }),
@@ -286,11 +291,8 @@ pub(super) fn novel_paginated_surface(
                     1
                 };
                 let at_end = cur + step >= total && ch_idx + 1 >= ch_count;
-                let damped = if (raw_dx > 0.0 && at_start) || (raw_dx < 0.0 && at_end) {
-                    (raw_dx * 0.25).clamp(-60.0, 60.0)
-                } else {
-                    raw_dx.clamp(-180.0, 180.0)
-                };
+                let pushing_edge = (raw_dx > 0.0 && at_start) || (raw_dx < 0.0 && at_end);
+                let damped = damped_edge_drag(raw_dx, pushing_edge, 0.25, 60.0, 180.0);
                 curr_x_move.set(damped);
             }
         })
@@ -301,22 +303,20 @@ pub(super) fn novel_paginated_surface(
             let dx = e.gesture.delta.x.0;
             let dy = e.gesture.delta.y.0;
             let vx = e.gesture.vx;
-            let turned = (dx.abs() >= 36.0 || vx.abs() >= 350.0) && dx.abs() > dy.abs() * 1.1;
-            if turned {
+            if let Some(dir) = evaluate_touch_swipe(dx, dy, vx) {
                 let now = std::time::Instant::now();
-                let allow = st_touch_end.get().is_none_or(|prev| {
-                    now.duration_since(prev) >= std::time::Duration::from_millis(180)
-                });
+                let allow = st_touch_end
+                    .get()
+                    .is_none_or(|prev| now.duration_since(prev) >= TOUCH_SWIPE_DEBOUNCE);
                 if allow {
                     st_touch_end.set(Some(now));
-                    let go_next = if dx.abs() >= 36.0 { dx < 0.0 } else { vx < 0.0 };
                     if is_mobile_platform() {
                         bento::motion::trigger_haptic(Haptic::Selection);
                     }
                     let fn_defer = fn_touch_end.clone();
                     let fp_defer = fp_touch_end.clone();
                     spawn(async move {
-                        if go_next {
+                        if dir > 0 {
                             fn_defer(1);
                         } else {
                             fp_defer(-1);
@@ -360,30 +360,26 @@ pub(super) fn novel_paginated_surface(
             }
         })
         .on_mouse_up(move |_: &MouseEvent| {
-            if let (Some((sx, sy)), Some((ex, ey))) = (ss_up.take(), sl_up.take()) {
-                let dx = ex - sx;
-                let dy = ey - sy;
-                if dx.abs() >= 48.0 && dx.abs() > dy.abs() * 1.2 {
-                    dm_up.set(true);
-                    if dx < 0.0 {
-                        fn_swipe_up(1);
-                    } else {
-                        fp_swipe_up(-1);
-                    }
+            if let (Some((sx, sy)), Some((ex, ey))) = (ss_up.take(), sl_up.take())
+                && let Some(dir) = evaluate_mouse_swipe(ex - sx, ey - sy)
+            {
+                dm_up.set(true);
+                if dir > 0 {
+                    fn_swipe_up(1);
+                } else {
+                    fp_swipe_up(-1);
                 }
             }
         })
         .on_press_up(move || {
-            if let (Some((sx, sy)), Some((ex, ey))) = (ss_press_up.take(), sl_press_up.take()) {
-                let dx = ex - sx;
-                let dy = ey - sy;
-                if dx.abs() >= 48.0 && dx.abs() > dy.abs() * 1.2 {
-                    dm_press_up.set(true);
-                    if dx < 0.0 {
-                        fn_swipe_press_up(1);
-                    } else {
-                        fp_swipe_press_up(-1);
-                    }
+            if let (Some((sx, sy)), Some((ex, ey))) = (ss_press_up.take(), sl_press_up.take())
+                && let Some(dir) = evaluate_mouse_swipe(ex - sx, ey - sy)
+            {
+                dm_press_up.set(true);
+                if dir > 0 {
+                    fn_swipe_press_up(1);
+                } else {
+                    fp_swipe_press_up(-1);
                 }
             }
         })

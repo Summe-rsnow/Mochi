@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bento::motion::{drag_release_spring, drag_release_spring_with_velocity, is_reduced_motion};
 use bento::shell::is_mobile_platform;
@@ -13,6 +13,10 @@ use nsh_core::prelude::*;
 use crate::hud::{reader_color, reader_svg_icon};
 use crate::i18n::tr;
 use crate::models::{FitMode, PrioritizeVisibleCallback};
+use crate::reader_gestures::{
+    TOUCH_SWIPE_DEBOUNCE, damped_edge_drag, evaluate_mouse_swipe, evaluate_touch_swipe,
+    should_claim_horizontal_touch,
+};
 
 use super::MangaReaderHost;
 
@@ -267,7 +271,7 @@ pub(super) fn pageflip_reader_view(
                         if dx > 6.0 || dy > 6.0 {
                             req.claim();
                         }
-                    } else if dx > 10.0 && dx > dy * 1.1 {
+                    } else if should_claim_horizontal_touch(dx, dy) {
                         req.claim();
                     }
                 }),
@@ -313,11 +317,7 @@ pub(super) fn pageflip_reader_view(
                 } else {
                     (raw_dx > 0.0 && at_start) || (raw_dx < 0.0 && at_end)
                 };
-                let damped = if pushing_edge {
-                    (raw_dx * 0.28).clamp(-64.0, 64.0)
-                } else {
-                    raw_dx.clamp(-180.0, 180.0)
-                };
+                let damped = damped_edge_drag(raw_dx, pushing_edge, 0.28, 64.0, 180.0);
                 swipe_drag_x_move.set(damped);
             }
         })
@@ -335,15 +335,14 @@ pub(super) fn pageflip_reader_view(
             if zoom.get_untracked() <= 1.0 {
                 let dx = e.gesture.delta.x.0;
                 let dy = e.gesture.delta.y.0;
-                if (dx.abs() >= 36.0 || vx.abs() >= 350.0) && dx.abs() > dy.abs() * 1.1 {
+                if let Some(dir) = evaluate_touch_swipe(dx, dy, vx) {
                     let now = Instant::now();
                     let allow = st_touch_end
                         .get()
-                        .is_none_or(|prev| now.duration_since(prev) >= Duration::from_millis(180));
+                        .is_none_or(|prev| now.duration_since(prev) >= TOUCH_SWIPE_DEBOUNCE);
                     if allow {
                         st_touch_end.set(Some(now));
-                        let delta = if dx.abs() >= 36.0 { dx } else { vx };
-                        let go_visual_right = swipe_triggers_visual_right(delta);
+                        let go_visual_right = swipe_triggers_visual_right(-(dir as f32));
                         if is_mobile_platform() {
                             bento::motion::trigger_haptic(Haptic::Selection);
                         }
@@ -414,31 +413,27 @@ pub(super) fn pageflip_reader_view(
         })
         .on_mouse_up(move |_: &MouseEvent| {
             dl_up.set(None);
-            if let (Some((sx, sy)), Some((ex, ey))) = (ss_up.take(), sl_up.take()) {
-                let dx = ex - sx;
-                let dy = ey - sy;
-                if dx.abs() >= 48.0 && dx.abs() > dy.abs() * 1.2 {
-                    dm_up.set(true);
-                    if swipe_triggers_visual_right(dx) {
-                        (h_swipe_up.next_page)();
-                    } else {
-                        (h_swipe_up.prev_page)();
-                    }
+            if let (Some((sx, sy)), Some((ex, ey))) = (ss_up.take(), sl_up.take())
+                && let Some(dir) = evaluate_mouse_swipe(ex - sx, ey - sy)
+            {
+                dm_up.set(true);
+                if swipe_triggers_visual_right(-(dir as f32)) {
+                    (h_swipe_up.next_page)();
+                } else {
+                    (h_swipe_up.prev_page)();
                 }
             }
         })
         .on_press_up(move || {
             dl_press_up.set(None);
-            if let (Some((sx, sy)), Some((ex, ey))) = (ss_press_up.take(), sl_press_up.take()) {
-                let dx = ex - sx;
-                let dy = ey - sy;
-                if dx.abs() >= 48.0 && dx.abs() > dy.abs() * 1.2 {
-                    dm_press_up.set(true);
-                    if swipe_triggers_visual_right(dx) {
-                        (h_swipe_press_up.next_page)();
-                    } else {
-                        (h_swipe_press_up.prev_page)();
-                    }
+            if let (Some((sx, sy)), Some((ex, ey))) = (ss_press_up.take(), sl_press_up.take())
+                && let Some(dir) = evaluate_mouse_swipe(ex - sx, ey - sy)
+            {
+                dm_press_up.set(true);
+                if swipe_triggers_visual_right(-(dir as f32)) {
+                    (h_swipe_press_up.next_page)();
+                } else {
+                    (h_swipe_press_up.prev_page)();
                 }
             }
         })

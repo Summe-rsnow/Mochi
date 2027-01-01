@@ -60,7 +60,7 @@ impl ReaderOrientationLock {
         }
     }
 
-    /// Maps this lock setting into NSH 0.11.1 `NavPage::supported_orientations` orientations.
+    /// Maps this lock setting into NSH 0.12.0 `NavPage::supported_orientations` orientations.
     pub fn supported_orientations(self) -> Vec<Orientation> {
         match self {
             Self::System => vec![Orientation::Portrait, Orientation::Landscape],

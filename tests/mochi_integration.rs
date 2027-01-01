@@ -337,6 +337,7 @@ impl Component for NovelHarness {
             go_back: Rc::new(move || *ev_back.0.went_back.lock().unwrap() += 1),
             image_src_for: Rc::new(|_| None),
             request_image: Rc::new(|_| {}),
+            on_bind_flip: None,
         };
 
         novel_reader_screen(win, host)
@@ -807,6 +808,7 @@ impl Component for NovelAnchorHarness {
             go_back: Rc::new(|| {}),
             image_src_for: Rc::new(|_| None),
             request_image: Rc::new(|_| {}),
+            on_bind_flip: None,
         };
 
         view()
@@ -1186,5 +1188,146 @@ fn manga_reader_renders_error_message_when_host_reports_error() -> Result<(), St
         .map_err(|e| e.to_string())?;
     app.wait_for("id:reader-manga-error")?;
     app.wait_for("Failed to load chapter")?;
+    Ok(())
+}
+
+#[test]
+fn novel_reader_on_bind_flip_binds_flips_and_clears_on_unmount() -> Result<(), String> {
+    use std::cell::RefCell;
+
+    #[derive(Clone, Default)]
+    struct FlipProbe(Arc<Mutex<Vec<bool>>>);
+
+    struct FlipBindHarness;
+    impl Component for FlipBindHarness {
+        type Props = HarnessProps<FlipProbe>;
+        type Event = NoEvent;
+
+        fn view(props: Self::Props, _: Scope<Self::Event>) -> impl IntoElement {
+            let probe = props.0.expect("FlipProbe");
+            let mounted = signal(true);
+            let char_offset = signal(0usize);
+            let bound_cb: Rc<RefCell<Option<Rc<dyn Fn(i32)>>>> = Rc::new(RefCell::new(None));
+            let bound_for_btn = Rc::clone(&bound_cb);
+            let probe_bind = probe.clone();
+            let blocks = Rc::new(vec![NovelBlock::Paragraph {
+                text: "这是一段用于测试外部翻页回调的长段落。".repeat(120),
+                char_offset: 0,
+            }]);
+            let chapters = Rc::new(vec![ReaderChapterInfo {
+                id: "c1".into(),
+                name: "Ch 1".into(),
+                page_count: None,
+            }]);
+
+            view()
+                .w_full()
+                .h_full()
+                .child(when(
+                    move || mounted.get(),
+                    move || {
+                        let win = current_window();
+                        let bound_slot = Rc::clone(&bound_cb);
+                        let p = probe_bind.clone();
+                        let blocks = Rc::clone(&blocks);
+                        let chapters = Rc::clone(&chapters);
+                        let settings = signal(NovelReaderSettings {
+                            page_mode: NovelPageMode::Slide,
+                            font_size: 22,
+                            ..NovelReaderSettings::default()
+                        });
+                        let hud = signal(false);
+                        let cp = signal(false);
+                        let qs = signal(false);
+                        let sb = signal(false);
+                        let host = NovelReaderHost {
+                            is_active: Rc::new(|| true),
+                            loading: Rc::new(|| false),
+                            error: Rc::new(|| None),
+                            blocks: Rc::new(move || (*blocks).clone()),
+                            char_offset: Rc::new(move || char_offset.get()),
+                            set_char_offset: Rc::new(move |off| char_offset.set(off)),
+                            settings: Rc::new(move || settings.get()),
+                            set_page_mode: Rc::new(move |m| settings.update(|s| s.page_mode = m)),
+                            set_theme: Rc::new(move |t| settings.update(|s| s.theme = t)),
+                            set_font_size: Rc::new(move |v| settings.update(|s| s.font_size = v)),
+                            set_line_height_pct: Rc::new(move |v| {
+                                settings.update(|s| s.line_height_pct = v)
+                            }),
+                            set_padding: Rc::new(move |v| settings.update(|s| s.padding = v)),
+                            set_vertical_padding: Rc::new(move |v| {
+                                settings.update(|s| s.vertical_padding = v)
+                            }),
+                            set_paragraph_spacing: Rc::new(move |v| {
+                                settings.update(|s| s.paragraph_spacing = v)
+                            }),
+                            set_columns: Rc::new(move |c| settings.update(|s| s.columns = c)),
+                            set_convert_sc: Rc::new(move |v| settings.update(|s| s.convert_sc = v)),
+                            show_status_bar: Rc::new(move || sb.get()),
+                            set_show_status_bar: Rc::new(move |v| sb.set(v)),
+                            chapters: Rc::new(move || (*chapters).clone()),
+                            chapter_index: Rc::new(|| 0),
+                            prev_chapter: Rc::new(|| {}),
+                            prev_chapter_at_end: None,
+                            next_chapter: Rc::new(|| {}),
+                            select_chapter: Rc::new(|_, _| {}),
+                            hud_visible: Rc::new(move || hud.get()),
+                            toggle_hud: Rc::new(move || hud.update(|v| *v = !*v)),
+                            chapter_picker_open: Rc::new(move || cp.get()),
+                            set_chapter_picker_open: Rc::new(move |v| cp.set(v)),
+                            quick_settings_open: Rc::new(move || qs.get()),
+                            set_quick_settings_open: Rc::new(move |v| qs.set(v)),
+                            close_popovers: Rc::new(|| false),
+                            go_back: Rc::new(|| {}),
+                            image_src_for: Rc::new(|_| None),
+                            request_image: Rc::new(|_| {}),
+                            on_bind_flip: Some(Rc::new(move |cb| {
+                                p.0.lock().unwrap().push(cb.is_some());
+                                *bound_slot.borrow_mut() = cb;
+                            })),
+                        };
+                        novel_reader_screen(win, host)
+                    },
+                ))
+                .child(
+                    view()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .z_index(40)
+                        .flex_row()
+                        .child(
+                            button()
+                                .test_id("ext-flip-next")
+                                .on_press(move || {
+                                    if let Some(cb) = bound_for_btn.borrow().clone() {
+                                        cb(1);
+                                    }
+                                })
+                                .child(text("FlipNext")),
+                        )
+                        .child(
+                            button()
+                                .test_id("ext-unmount")
+                                .on_press(move || mounted.set(false))
+                                .child(text("Unmount")),
+                        )
+                        .child(text(move || format!("off:{}", char_offset.get()))),
+                )
+        }
+    }
+
+    let probe = FlipProbe::default();
+    let probe_chk = probe.clone();
+    let root = windowed_root_with::<FlipBindHarness>(move || HarnessProps(Some(probe.clone())));
+    let mut app = Headless::start(desktop_config(root)).map_err(|e| e.to_string())?;
+    app.wait_for("id:novel-reader-canvas")?;
+    assert_eq!(*probe_chk.0.lock().unwrap(), vec![true]);
+
+    app.press("id:ext-flip-next")?;
+    app.wait_for_gone("text:off:0", std::time::Duration::from_secs(2))?;
+    app.press("id:ext-unmount")?;
+    app.wait_for_gone("id:novel-reader-canvas", std::time::Duration::from_secs(2))?;
+    assert_eq!(*probe_chk.0.lock().unwrap(), vec![true, false]);
     Ok(())
 }

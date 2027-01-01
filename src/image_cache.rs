@@ -78,6 +78,7 @@ impl ChapterRequestGate {
 }
 
 struct CacheEntry {
+    key: Arc<str>,
     image: CachedImage,
     decoded_bytes: usize,
     stamp: u64,
@@ -86,8 +87,8 @@ struct CacheEntry {
 /// Bounded LRU cache evicting oldest entries when exceeding entry count, encoded bytes,
 /// or optional estimated decoded RGBA byte budget.
 pub struct ImageLruCache {
-    entries: HashMap<String, CacheEntry>,
-    order: VecDeque<(String, u64)>,
+    entries: HashMap<Arc<str>, CacheEntry>,
+    order: VecDeque<(Arc<str>, u64)>,
     next_stamp: u64,
     total_bytes: usize,
     total_decoded_bytes: usize,
@@ -131,13 +132,14 @@ impl ImageLruCache {
         }
     }
 
-    /// Looks up `key`, promoting it to most-recently-used if present in O(1) amortized time.
+    /// Looks up `key`, promoting it to most-recently-used if present in O(1) amortized time
+    /// without allocating a new key string.
     pub fn get(&mut self, key: &str) -> Option<CachedImage> {
         let stamp = self.bump_stamp();
         let entry = self.entries.get_mut(key)?;
         entry.stamp = stamp;
         let val = entry.image.clone();
-        self.order.push_back((key.to_owned(), stamp));
+        self.order.push_back((Arc::clone(&entry.key), stamp));
         self.maybe_compact();
         Some(val)
     }
@@ -152,7 +154,7 @@ impl ImageLruCache {
                 .max_decoded_bytes
                 .is_some_and(|limit| new_decoded > limit)
         {
-            if let Some(old) = self.entries.remove(&key) {
+            if let Some(old) = self.entries.remove(key.as_str()) {
                 self.total_bytes = self.total_bytes.saturating_sub(old.image.data_url.len());
                 self.total_decoded_bytes =
                     self.total_decoded_bytes.saturating_sub(old.decoded_bytes);
@@ -160,9 +162,11 @@ impl ImageLruCache {
             return;
         }
         let stamp = self.bump_stamp();
+        let arc_key: Arc<str> = Arc::from(key);
         if let Some(old) = self.entries.insert(
-            key.clone(),
+            Arc::clone(&arc_key),
             CacheEntry {
+                key: Arc::clone(&arc_key),
                 image: value,
                 decoded_bytes: new_decoded,
                 stamp,
@@ -173,7 +177,7 @@ impl ImageLruCache {
         }
         self.total_bytes = self.total_bytes.saturating_add(new_len);
         self.total_decoded_bytes = self.total_decoded_bytes.saturating_add(new_decoded);
-        self.order.push_back((key, stamp));
+        self.order.push_back((arc_key, stamp));
         self.evict();
         self.maybe_compact();
     }
@@ -238,10 +242,10 @@ impl ImageLruCache {
     fn maybe_compact(&mut self) {
         let threshold = self.entries.len().saturating_mul(4).max(64);
         if self.order.len() > threshold {
-            let mut active: Vec<(u64, String)> = self
+            let mut active: Vec<(u64, Arc<str>)> = self
                 .entries
                 .iter()
-                .map(|(k, e)| (e.stamp, k.clone()))
+                .map(|(k, e)| (e.stamp, Arc::clone(k)))
                 .collect();
             active.sort_unstable_by_key(|(stamp, _)| *stamp);
             self.order = active.into_iter().map(|(s, k)| (k, s)).collect();

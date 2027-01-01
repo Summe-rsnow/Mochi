@@ -2,9 +2,9 @@
 //! single/double spread with RTL support, zoom & drag pan, floating HUD,
 //! Chapter Picker, Quick Settings & Page Jump popovers, and scoped keyboard shortcuts).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bento::motion::{drag_release_spring, is_reduced_motion};
 use bento::shell::{
@@ -23,6 +23,9 @@ use crate::i18n::tr;
 use crate::models::{
     FitMode, PageLayout, ReaderChapterInfo, ReaderImageHooks, ReadingMode, reader_orientation_lock,
     set_reader_orientation_lock,
+};
+use crate::reader_gestures::{
+    WHEEL_OVERSCROLL_SNAP_DELAY, WheelOverscrollState, WheelTurnThrottle,
 };
 
 mod hud;
@@ -165,12 +168,10 @@ pub fn manga_reader_screen_with_hooks(
     let at_bottom: Rc<Cell<bool>> = Rc::new(Cell::new(false));
     let raw_pull_y = animated_value(0.0);
     // Signed accumulator: >0 = scrolling down at bottom (next chapter), <0 = scrolling up at top (prev chapter)
-    let wheel_overscroll: Rc<Cell<f32>> = Rc::new(Cell::new(0.0));
-    let last_wheel_overscroll: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
-    let wheel_reset_gen: Rc<Cell<u64>> = Rc::new(Cell::new(0));
+    let wheel_overscroll = Rc::new(RefCell::new(WheelOverscrollState::new()));
     let wheel_prev_ready = signal(false);
     let wheel_overscroll_ready = signal(false);
-    let last_wheel_turn: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
+    let wheel_turn = Rc::new(RefCell::new(WheelTurnThrottle::new()));
 
     // §06 image/lifecycle hooks: cancel stale chapter decodes, pause prefetch & trim on background.
     let h_pf_act = host.clone();
@@ -247,7 +248,7 @@ pub fn manga_reader_screen_with_hooks(
         let total = image_count_memo.get_untracked();
         at_top_reset.set(start_page == 0);
         at_bot_reset.set(total > 0 && start_page + 1 >= total);
-        wheel_os_reset.set(0.0);
+        wheel_os_reset.borrow_mut().reset();
         wheel_prev_ready.set(false);
         wheel_overscroll_ready.set(false);
         pull_reset.set(0.0);
@@ -445,64 +446,45 @@ pub fn manga_reader_screen_with_hooks(
             }
             if !h_wheel.is_scroll() {
                 let delta = if dx.abs() > dy.abs() { dx } else { dy };
-                if delta.abs() <= 0.001 {
-                    return;
-                }
-                let now = Instant::now();
-                let allow = last_wheel_turn
-                    .get()
-                    .is_none_or(|prev| now.duration_since(prev) >= Duration::from_millis(250));
-                if allow {
-                    last_wheel_turn.set(Some(now));
-                    if delta > 0.0 {
+                if let Some(dir) = wheel_turn.borrow_mut().evaluate(delta, Instant::now()) {
+                    if dir > 0 {
                         (h_wheel.next_page)();
                     } else {
                         (h_wheel.prev_page)();
                     }
                 }
-            } else if at_bottom_wheel.get()
+            } else if (at_bottom_wheel.get()
                 && dy > 0.0
-                && untracked(|| (h_wheel.has_next_chapter)())
+                && untracked(|| (h_wheel.has_next_chapter)()))
+                || (at_top_wheel.get() && dy < 0.0 && untracked(|| (h_wheel.has_prev_chapter)()))
             {
-                let now = Instant::now();
-                let expired = last_wheel_overscroll
-                    .get()
-                    .is_none_or(|prev| now.duration_since(prev) > Duration::from_millis(650));
-                let prev_acc = if expired || wheel_overscroll.get() < 0.0 {
-                    0.0
-                } else {
-                    wheel_overscroll.get()
-                };
-                let acc = prev_acc + dy.min(90.0);
-                last_wheel_overscroll.set(Some(now));
-                wheel_overscroll.set(acc);
-                wheel_prev_ready.set(false);
-                if !is_reduced_motion() {
-                    pull_wheel.set(-(acc * 1.1).min(240.0));
-                }
-                wheel_overscroll_ready.set(acc >= 140.0);
-                let reset_seq = wheel_reset_gen.get().wrapping_add(1);
-                wheel_reset_gen.set(reset_seq);
-                if acc >= 220.0 {
-                    wheel_overscroll.set(0.0);
-                    wheel_overscroll_ready.set(false);
+                let upd = wheel_overscroll.borrow_mut().push(dy, Instant::now());
+                wheel_prev_ready.set(upd.prev_ready);
+                wheel_overscroll_ready.set(upd.next_ready);
+                if let Some(dir) = upd.triggered {
                     if is_reduced_motion() {
                         pull_wheel.set(0.0);
                     } else {
                         pull_wheel.spring(0.0, drag_release_spring());
                     }
-                    let hn = h_wheel.clone();
+                    let hw = h_wheel.clone();
                     spawn(async move {
-                        (hn.next_chapter)();
+                        if dir > 0 {
+                            (hw.next_chapter)();
+                        } else {
+                            hw.go_prev_chapter_at_end();
+                        }
                     });
                 } else {
-                    let gen_rc = Rc::clone(&wheel_reset_gen);
-                    let acc_rc = Rc::clone(&wheel_overscroll);
+                    if !is_reduced_motion() {
+                        pull_wheel.set(upd.pull_y);
+                    }
+                    let osc_rc = Rc::clone(&wheel_overscroll);
                     let pw = pull_wheel;
+                    let reset_gen = upd.reset_gen;
                     spawn(async move {
-                        timer(Duration::from_millis(320)).await;
-                        if gen_rc.get() == reset_seq {
-                            acc_rc.set(0.0);
+                        timer(WHEEL_OVERSCROLL_SNAP_DELAY).await;
+                        if osc_rc.borrow_mut().reset_if_gen(reset_gen) {
                             wheel_prev_ready.set(false);
                             wheel_overscroll_ready.set(false);
                             if is_reduced_motion() {
@@ -513,60 +495,8 @@ pub fn manga_reader_screen_with_hooks(
                         }
                     });
                 }
-            } else if at_top_wheel.get() && dy < 0.0 && untracked(|| (h_wheel.has_prev_chapter)()) {
-                let now = Instant::now();
-                let expired = last_wheel_overscroll
-                    .get()
-                    .is_none_or(|prev| now.duration_since(prev) > Duration::from_millis(650));
-                let prev_mag = if expired || wheel_overscroll.get() > 0.0 {
-                    0.0
-                } else {
-                    -wheel_overscroll.get()
-                };
-                let mag = prev_mag + (-dy).min(90.0);
-                last_wheel_overscroll.set(Some(now));
-                wheel_overscroll.set(-mag);
-                wheel_overscroll_ready.set(false);
-                if !is_reduced_motion() {
-                    pull_wheel.set((mag * 1.1).min(240.0));
-                }
-                wheel_prev_ready.set(mag >= 140.0);
-                let reset_seq = wheel_reset_gen.get().wrapping_add(1);
-                wheel_reset_gen.set(reset_seq);
-                if mag >= 220.0 {
-                    wheel_overscroll.set(0.0);
-                    wheel_prev_ready.set(false);
-                    if is_reduced_motion() {
-                        pull_wheel.set(0.0);
-                    } else {
-                        pull_wheel.spring(0.0, drag_release_spring());
-                    }
-                    let hp = h_wheel.clone();
-                    spawn(async move {
-                        hp.go_prev_chapter_at_end();
-                    });
-                } else {
-                    let gen_rc = Rc::clone(&wheel_reset_gen);
-                    let acc_rc = Rc::clone(&wheel_overscroll);
-                    let pw = pull_wheel;
-                    spawn(async move {
-                        timer(Duration::from_millis(320)).await;
-                        if gen_rc.get() == reset_seq {
-                            acc_rc.set(0.0);
-                            wheel_prev_ready.set(false);
-                            wheel_overscroll_ready.set(false);
-                            if is_reduced_motion() {
-                                pw.set(0.0);
-                            } else {
-                                pw.spring(0.0, drag_release_spring());
-                            }
-                        }
-                    });
-                }
-            } else if (dy < 0.0 && wheel_overscroll.get() > 0.0)
-                || (dy > 0.0 && wheel_overscroll.get() < 0.0)
-            {
-                wheel_overscroll.set(0.0);
+            } else if wheel_overscroll.borrow().should_cancel(dy) {
+                wheel_overscroll.borrow_mut().reset();
                 wheel_prev_ready.set(false);
                 wheel_overscroll_ready.set(false);
                 if is_reduced_motion() {

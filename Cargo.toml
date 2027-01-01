@@ -1,27 +1,28 @@
 [package]
 name = "mochi"
-version = "2.3.0"
+version = "2.4.0"
 edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"
 repository = "https://github.com/Summe-rsnow/Mochi"
-description = "Shared NSH 0.11.1 comic & novel reader engine, paginator, image LRU cache, and immersive reader UI."
+description = "Shared NSH 0.12.0 comic & novel reader engine, paginator, image LRU cache, and immersive reader UI."
 publish = false
 
 [workspace]
 
 [dependencies]
-nsh-core = { version = "=0.11.1", features = ["svg"] }
-nsh-base = { version = "=0.11.1", default-features = false }
-bento = { git = "https://github.com/Summe-rsnow/Bento.git", tag = "v2.3.0", default-features = false, features = ["desktop", "mobile"] }
+nsh-core = { version = "=0.12.0", features = ["svg"] }
+nsh-base = { version = "=0.12.0", default-features = false }
+bento = { git = "https://github.com/Summe-rsnow/Bento.git", tag = "v2.4.0", default-features = false, features = ["desktop", "mobile"] }
+# bento = { path = "../Bento", default-features = false, features = ["desktop", "mobile"] }
 base64 = "0.23"
 imagesize = "0.15"
 opencc-fmmseg = "0.13"
 serde = { version = "1.0", features = ["derive"] }
 
 [dev-dependencies]
-nsh-engine = { version = "=0.11.1", default-features = false }
-nsh-testing = { version = "=0.11.1", default-features = false }
+nsh-engine = { version = "=0.12.0", default-features = false }
+nsh-testing = { version = "=0.12.0", default-features = false }
 
 # [patch."https://github.com/Summe-rsnow/Bento.git"]
 # bento = { path = "../Bento" }

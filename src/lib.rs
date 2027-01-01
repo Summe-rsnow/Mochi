@@ -1,4 +1,4 @@
-//! Shared NSH 0.11.1 comic & novel reader engine and immersive reader UI.
+//! Shared NSH 0.12.0 comic & novel reader engine and immersive reader UI.
 //!
 //! `mochi` sits between [`bento`] (universal desktop UI & shell) and reader
 //! applications (`Mango` for local libraries, `Matcha` for online sources).
@@ -10,6 +10,7 @@ pub mod manga_reader;
 pub mod models;
 pub mod novel;
 pub mod novel_reader;
+pub mod reader_gestures;
 
 pub use image_cache::{
     BoundedImageCache, ChapterRequestGate, ImageCacheStats, load_local_file_image_src,

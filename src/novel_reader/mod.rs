@@ -3,7 +3,7 @@
 //! column spreads, 5 eye-care themes, typography controls, inline illustration lightbox,
 //! Traditional-to-Simplified conversion, and scoped keyboard shortcuts.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -11,9 +11,7 @@ use bento::motion::{NAVIGATION_MS, is_reduced_motion};
 use bento::shell::{
     bind_aux_navigation, is_window_fullscreen, set_window_fullscreen, toggle_window_fullscreen,
 };
-use bento::ui::color;
 use nsh_base::theme;
-use nsh_core::element::ImageSrc;
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::keymap::When;
 use nsh_core::platform::Lifecycle;
@@ -21,98 +19,21 @@ use nsh_core::prelude::*;
 
 use crate::hud::reader_status_bar;
 use crate::i18n::tr;
-use crate::models::{
-    NovelReaderSettings, ReaderChapterInfo, ReaderImageHooks, reader_orientation_lock,
-    set_reader_orientation_lock,
-};
+use crate::models::{ReaderImageHooks, reader_orientation_lock, set_reader_orientation_lock};
 use crate::novel::{
-    NovelBlock, NovelColumns, NovelPageMode, NovelPageSlice, NovelThemePreset,
-    align_page_for_columns, convert_blocks, find_page_for_offset, paginate_blocks_with_reserve,
+    NovelColumns, NovelPageMode, align_page_for_columns, convert_blocks, find_page_for_offset,
+    paginate_blocks_with_reserve,
 };
+use crate::reader_gestures::WheelTurnThrottle;
 
+mod host;
 mod hud;
 mod surface;
 
+pub use host::NovelReaderHost;
+use host::{SpreadSnapshot, reader_safe_insets};
 use hud::{illustration_lightbox, novel_bottom_hud, novel_top_hud};
 use surface::{novel_paginated_surface, novel_scroll_surface};
-
-/// Host adapter connecting a local (`Mango`) or online (`Matcha`) store to [`novel_reader_screen`].
-#[derive(Clone)]
-pub struct NovelReaderHost {
-    pub is_active: Rc<dyn Fn() -> bool>,
-    pub loading: Rc<dyn Fn() -> bool>,
-    pub error: Rc<dyn Fn() -> Option<String>>,
-    pub blocks: Rc<dyn Fn() -> Vec<NovelBlock>>,
-    pub char_offset: Rc<dyn Fn() -> usize>,
-    pub set_char_offset: Rc<dyn Fn(usize)>,
-    pub settings: Rc<dyn Fn() -> NovelReaderSettings>,
-    pub set_page_mode: Rc<dyn Fn(NovelPageMode)>,
-    pub set_theme: Rc<dyn Fn(NovelThemePreset)>,
-    pub set_font_size: Rc<dyn Fn(u32)>,
-    pub set_line_height_pct: Rc<dyn Fn(u32)>,
-    pub set_padding: Rc<dyn Fn(u32)>,
-    pub set_vertical_padding: Rc<dyn Fn(u32)>,
-    pub set_paragraph_spacing: Rc<dyn Fn(u32)>,
-    pub set_columns: Rc<dyn Fn(NovelColumns)>,
-    pub set_convert_sc: Rc<dyn Fn(bool)>,
-    pub show_status_bar: Rc<dyn Fn() -> bool>,
-    pub set_show_status_bar: Rc<dyn Fn(bool)>,
-    pub chapters: Rc<dyn Fn() -> Vec<ReaderChapterInfo>>,
-    pub chapter_index: Rc<dyn Fn() -> usize>,
-    /// Jumps to the previous chapter/volume at page 1 (used by top HUD toolbar controls).
-    pub prev_chapter: Rc<dyn Fn()>,
-    /// Jumps to the previous chapter/volume at its last page (used by manual backward page turns).
-    /// Falls back to [`Self::prev_chapter`] when `None`.
-    pub prev_chapter_at_end: Option<Rc<dyn Fn()>>,
-    pub next_chapter: Rc<dyn Fn()>,
-    pub select_chapter: Rc<dyn Fn(usize, String)>,
-    pub hud_visible: Rc<dyn Fn() -> bool>,
-    pub toggle_hud: Rc<dyn Fn()>,
-    pub chapter_picker_open: Rc<dyn Fn() -> bool>,
-    pub set_chapter_picker_open: Rc<dyn Fn(bool)>,
-    pub quick_settings_open: Rc<dyn Fn() -> bool>,
-    pub set_quick_settings_open: Rc<dyn Fn(bool)>,
-    pub close_popovers: Rc<dyn Fn() -> bool>,
-    pub go_back: Rc<dyn Fn()>,
-    pub image_src_for: Rc<dyn Fn(&str) -> Option<ImageSrc>>,
-    pub request_image: Rc<dyn Fn(&str)>,
-}
-
-impl NovelReaderHost {
-    pub(super) fn bg(&self) -> AdaptiveColor {
-        color((self.settings)().theme.bg_token())
-    }
-
-    pub(super) fn fg(&self) -> AdaptiveColor {
-        color((self.settings)().theme.fg_token())
-    }
-
-    pub(super) fn muted(&self) -> AdaptiveColor {
-        color((self.settings)().theme.muted_token())
-    }
-
-    pub(super) fn border(&self) -> AdaptiveColor {
-        color((self.settings)().theme.border_token())
-    }
-
-    pub(super) fn go_prev_chapter_at_end(&self) {
-        if let Some(f) = &self.prev_chapter_at_end {
-            f();
-        } else {
-            (self.prev_chapter)();
-        }
-    }
-}
-
-#[derive(Clone, PartialEq)]
-pub(super) struct SpreadSnapshot {
-    pub(super) left: NovelPageSlice,
-    pub(super) right: Option<NovelPageSlice>,
-}
-
-pub(super) fn reader_safe_insets() -> bento::shell::SafeInsets {
-    bento::shell::effective_safe_insets()
-}
 
 /// Immersive novel reader screen with page-flip animations.
 pub fn novel_reader_screen(win: WindowRef, host: NovelReaderHost) -> impl IntoElement {
@@ -458,6 +379,13 @@ pub fn novel_reader_screen_with_hooks(
         }
     };
 
+    // Bind optional external flip hook on mount and clear with `None` on unmount/cleanup.
+    if let Some(bind_flip) = host.on_bind_flip.clone() {
+        let flip_cb: Rc<dyn Fn(i32)> = Rc::new(trigger_flip.clone());
+        bind_flip(Some(flip_cb));
+        cleanup(move || bind_flip(None));
+    }
+
     // Scoped keyboard shortcuts while active
     let h_active = host.clone();
     let in_novel = computed(move || (h_active.is_active)());
@@ -581,7 +509,7 @@ pub fn novel_reader_screen_with_hooks(
     let flip_prev_btn = trigger_flip.clone();
     let flip_next_btn = trigger_flip.clone();
     let flip_wheel = trigger_flip.clone();
-    let last_wheel_turn: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
+    let wheel_turn = Rc::new(RefCell::new(WheelTurnThrottle::new()));
     let is_scroll_mode = move || page_mode.get() == NovelPageMode::Scroll;
 
     let h_wheel = host.clone();
@@ -632,20 +560,8 @@ pub fn novel_reader_screen_with_hooks(
             }
             if untracked(|| (h_wheel.settings)().page_mode) != NovelPageMode::Scroll {
                 let delta = if dx.abs() > dy.abs() { dx } else { dy };
-                if delta.abs() <= 0.001 {
-                    return;
-                }
-                let now = Instant::now();
-                let allow = last_wheel_turn
-                    .get()
-                    .is_none_or(|prev| now.duration_since(prev) >= Duration::from_millis(250));
-                if allow {
-                    last_wheel_turn.set(Some(now));
-                    if delta > 0.0 {
-                        flip_wheel(1);
-                    } else {
-                        flip_wheel(-1);
-                    }
+                if let Some(dir) = wheel_turn.borrow_mut().evaluate(delta, Instant::now()) {
+                    flip_wheel(dir);
                 }
             }
         })
