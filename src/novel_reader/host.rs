@@ -1,5 +1,6 @@
 //! Host adapter and internal spread types for [`super::novel_reader_screen`].
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use bento::ui::color;
@@ -60,6 +61,36 @@ pub type NovelFlipCallback = Rc<dyn Fn(i32)>;
 
 /// Host binder receiving `Some(cb)` on reader mount and `None` on unmount/cleanup.
 pub type NovelFlipBinder = Rc<dyn Fn(Option<NovelFlipCallback>)>;
+
+thread_local! {
+    static ACTIVE_NOVEL_FLIP: RefCell<Option<NovelFlipCallback>> = const { RefCell::new(None) };
+}
+
+/// Thread-local handle bridging the active mounted novel reader's animated page-flip
+/// callback (`dir > 0` next, `dir < 0` prev) to host shells without duplicating slots.
+pub struct NovelFlipHandle;
+
+impl NovelFlipHandle {
+    /// Installs or clears the active novel page-flip callback.
+    pub fn bind(cb: Option<NovelFlipCallback>) {
+        ACTIVE_NOVEL_FLIP.with(|slot| {
+            *slot.borrow_mut() = cb;
+        });
+    }
+
+    /// Returns a [`NovelFlipBinder`] suitable for [`NovelReaderHost::on_bind_flip`].
+    pub fn binder() -> NovelFlipBinder {
+        Rc::new(Self::bind)
+    }
+
+    /// Steps the active novel reader by a signed page delta (`dir > 0` next, `dir < 0` prev).
+    pub fn step(delta: i32) {
+        let cb = ACTIVE_NOVEL_FLIP.with(|slot| slot.borrow().clone());
+        if let Some(cb) = cb {
+            cb(delta);
+        }
+    }
+}
 
 impl NovelReaderHost {
     pub(super) fn bg(&self) -> AdaptiveColor {

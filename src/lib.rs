@@ -3,6 +3,9 @@
 //! `mochi` sits between [`bento`] (universal desktop UI & shell) and reader
 //! applications (`Mango` for local libraries, `Matcha` for online sources).
 
+#[cfg(feature = "db")]
+pub mod db_support;
+pub mod detail;
 pub mod hud;
 pub mod i18n;
 pub mod image_cache;
@@ -10,6 +13,7 @@ pub mod manga_reader;
 pub mod models;
 pub mod novel;
 pub mod novel_reader;
+pub mod paths;
 pub mod reader_gestures;
 
 pub use image_cache::{
@@ -27,4 +31,7 @@ pub use novel::{
     align_page_for_columns, convert_blocks, find_page_for_offset, paginate_blocks,
     paginate_blocks_with_margins, paginate_blocks_with_reserve,
 };
-pub use novel_reader::{NovelReaderHost, novel_reader_screen, novel_reader_screen_with_hooks};
+pub use novel_reader::{
+    NovelFlipBinder, NovelFlipCallback, NovelFlipHandle, NovelReaderHost, novel_reader_screen,
+    novel_reader_screen_with_hooks,
+};

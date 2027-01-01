@@ -30,7 +30,7 @@ mod host;
 mod hud;
 mod surface;
 
-pub use host::NovelReaderHost;
+pub use host::{NovelFlipBinder, NovelFlipCallback, NovelFlipHandle, NovelReaderHost};
 use host::{SpreadSnapshot, reader_safe_insets};
 use hud::{illustration_lightbox, novel_bottom_hud, novel_top_hud};
 use surface::{novel_paginated_surface, novel_scroll_surface};
