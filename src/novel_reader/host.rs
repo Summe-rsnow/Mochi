@@ -52,8 +52,14 @@ pub struct NovelReaderHost {
     /// Optional hook receiving the active novel page-flip callback (`dir > 0` next, `dir < 0` prev)
     /// when mounted, and `None` on unmount/cleanup (so host shells like desktop keymaps can route
     /// page-turn shortcuts directly through the reader's animated flip handler).
-    pub on_bind_flip: Option<Rc<dyn Fn(Option<Rc<dyn Fn(i32)>>)>>,
+    pub on_bind_flip: Option<NovelFlipBinder>,
 }
+
+/// Callback that steps the mounted novel reader by a signed page delta (`dir > 0` next, `dir < 0` prev).
+pub type NovelFlipCallback = Rc<dyn Fn(i32)>;
+
+/// Host binder receiving `Some(cb)` on reader mount and `None` on unmount/cleanup.
+pub type NovelFlipBinder = Rc<dyn Fn(Option<NovelFlipCallback>)>;
 
 impl NovelReaderHost {
     pub(super) fn bg(&self) -> AdaptiveColor {

@@ -173,7 +173,8 @@ pub fn should_claim_horizontal_touch(dx: f32, dy: f32) -> bool {
 pub fn evaluate_touch_swipe(dx: f32, dy: f32, vx: f32) -> Option<i32> {
     let adx = dx.abs();
     let ady = dy.abs();
-    let turned = (adx >= TOUCH_SWIPE_DX || vx.abs() >= TOUCH_SWIPE_VX) && adx > ady * TOUCH_SWIPE_RATIO;
+    let turned =
+        (adx >= TOUCH_SWIPE_DX || vx.abs() >= TOUCH_SWIPE_VX) && adx > ady * TOUCH_SWIPE_RATIO;
     if !turned {
         return None;
     }
@@ -217,11 +218,11 @@ mod tests {
         let t0 = Instant::now();
         assert_eq!(throttle.evaluate(0.0, t0), None);
         assert_eq!(throttle.evaluate(12.0, t0), Some(1));
-        assert_eq!(throttle.evaluate(12.0, t0 + Duration::from_millis(100)), None);
         assert_eq!(
-            throttle.evaluate(-10.0, t0 + WHEEL_TURN_DEBOUNCE),
-            Some(-1)
+            throttle.evaluate(12.0, t0 + Duration::from_millis(100)),
+            None
         );
+        assert_eq!(throttle.evaluate(-10.0, t0 + WHEEL_TURN_DEBOUNCE), Some(-1));
     }
 
     #[test]

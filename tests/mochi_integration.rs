@@ -1207,7 +1207,8 @@ fn novel_reader_on_bind_flip_binds_flips_and_clears_on_unmount() -> Result<(), S
             let probe = props.0.expect("FlipProbe");
             let mounted = signal(true);
             let char_offset = signal(0usize);
-            let bound_cb: Rc<RefCell<Option<Rc<dyn Fn(i32)>>>> = Rc::new(RefCell::new(None));
+            type FlipSlot = Rc<RefCell<Option<Rc<dyn Fn(i32)>>>>;
+            let bound_cb: FlipSlot = Rc::new(RefCell::new(None));
             let bound_for_btn = Rc::clone(&bound_cb);
             let probe_bind = probe.clone();
             let blocks = Rc::new(vec![NovelBlock::Paragraph {
